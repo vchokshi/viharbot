@@ -29,3 +29,10 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Terraform local state and plans (never committed)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars

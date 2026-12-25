@@ -1,0 +1,6 @@
+# Plumbing-test configuration: no models and no provider keys. Used only while the OpenAI and Gemini keys
+# do not exist yet, to prove the load balancer, certificate, database and container start-up.
+model_list: []
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
