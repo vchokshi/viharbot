@@ -109,7 +109,7 @@ AI may accelerate engineering work. It must not stand in for engineering compete
 
 A material change needs a written proposal and the founder's approval before you implement it. This includes changes to:
 
-* LiteLLM routing architecture. All model inference goes through the external LiteLLM project, and ViharBot does not deploy or modify it.
+* LiteLLM routing architecture. All model inference goes through the LiteLLM gateway, which ViharBot runs in AWS as a separate deployable (ADR-012). Contributors do not change its infrastructure or keys.
 * Agent identities and responsibilities.
 * Agent communication and trust boundaries.
 * Security architecture.
