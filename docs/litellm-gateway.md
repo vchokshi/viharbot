@@ -5,7 +5,7 @@ Status: **planned**. Nothing in this document exists in AWS yet. The Terraform a
 ## Shape
 
 - Image: the upstream LiteLLM proxy image, pinned by digest.
-- Compute: ECS Fargate service behind an ALB, TLS from ACM, in the AWS lab account.
+- Compute: ECS Fargate service behind an ALB, TLS from ACM, in an AWS account the founder designates.
 - Database: RDS PostgreSQL (virtual keys, spend, teams). Private subnets, encrypted, automated backups.
 - Name: `litellm.viharchokshi.com`. The domain is registered with DigitalOcean and its DNS is hosted there, so the ACM validation record and the alias or CNAME to the ALB are created in DigitalOcean DNS.
 - Secrets: AWS Secrets Manager for the master key, the OpenAI and Gemini provider keys, and the database password.

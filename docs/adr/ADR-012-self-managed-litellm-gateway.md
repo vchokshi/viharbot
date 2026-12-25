@@ -9,7 +9,7 @@
 ## Decision
 
 1. ViharBot deploys and operates LiteLLM, as the unmodified upstream open-source image. ViharBot does not fork or patch it.
-2. It runs in the AWS lab account as ECS Fargate behind an Application Load Balancer, with RDS PostgreSQL for keys and spend (PostgreSQL is an approved store). The public name is `https://litellm.viharchokshi.com`; the domain is registered with DigitalOcean, which hosts the DNS records. The agents' `LITELLM_BASE_URL` does not change.
+2. It runs in an AWS account the founder designates (recorded in `docs/aws-lab-change-record.md` before anything is created) as ECS Fargate behind an Application Load Balancer, with RDS PostgreSQL for keys and spend (PostgreSQL is an approved store). The public name is `https://litellm.viharchokshi.com`; the domain is registered with DigitalOcean, which hosts the DNS records. The agents' `LITELLM_BASE_URL` does not change.
 3. This is a production service: it holds provider API keys. The LiteLLM master key, the provider keys and the database password live in AWS Secrets Manager. They are never in the repository, Terraform state output, logs or images.
 4. The gateway configuration (model aliases and routing, no secrets) and the infrastructure code live in the repository, so a deletion can be rebuilt from source.
 5. Every inference path other than Kepler's Bedrock exception (ADR-011) still goes through this gateway. Per-agent keys are created through the gateway's key API, each scoped to that agent's alias, and are never committed.
