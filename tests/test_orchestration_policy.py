@@ -92,7 +92,13 @@ def test_actions_cannot_carry_executable_details(field, value):
 def test_action_schema_is_flat_strict_and_has_no_executable_fields():
     schema = OrchestrationAction.model_json_schema()
     assert schema["additionalProperties"] is False
-    assert set(schema["properties"]) == {"action", "capability", "rationale", "unresolved_question"}
+    assert set(schema["properties"]) == {
+        "action", "capability", "rationale", "unresolved_question",
+        "follow_up_questions", "proposed_agents"}
+    # The suggestions are plain bounded text too: a proposed agent names nothing executable.
+    proposed = schema["$defs"]["ProposedAgent"]
+    assert proposed["additionalProperties"] is False
+    assert set(proposed["properties"]) == {"name", "purpose", "why_it_helps"}
     with pytest.raises(ValidationError):
         delegate(C.RESEARCH).action = "finish"
 

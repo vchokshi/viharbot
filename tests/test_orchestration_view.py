@@ -42,7 +42,7 @@ def web(monkeypatch):
     for name in LIVE_ENV:
         monkeypatch.delenv(name, raising=False)
     state = {"send": VersionedSend(), "budget": None, "paths": [],
-             "script": lambda: Script(delegate(R, RATIONALE, GAP), delegate(S), finish(RATIONALE)),
+             "script": lambda: Script(delegate(R, RATIONALE, GAP), delegate(S), delegate(Y), finish(RATIONALE)),
              "recommend": lambda q, r: decision()}
     originals = {name: getattr(web_app, name) for name in
                  ("run_pipeline", "run_iterative_pipeline")}
@@ -86,12 +86,13 @@ def test_iterative_response_includes_valid_metadata(web):
 def test_metadata_reflects_the_actual_orchestration_state(web):
     client, state, patch = web
     enable(patch)
-    state["script"] = lambda: Script(delegate(R), delegate(S), finish())
+    state["script"] = lambda: Script(delegate(R), delegate(S), delegate(C.SYNTHESIS), finish())
     meta = chat(client).json()["orchestration"]
-    assert meta["decisions"] == 3 and meta["executions"] == 2 and meta["rejected_actions"] == 0
+    assert meta["decisions"] == 4 and meta["executions"] == 3 and meta["rejected_actions"] == 0
     assert [(s["identity"], s["capability"], s["service"]) for s in meta["steps"]] == [
-        ("nova", "research", "research"), ("cipher", "security_assessment", "security")]
-    assert [s["sequence"] for s in meta["steps"]] == [1, 2]
+        ("nova", "research", "research"), ("cipher", "security_assessment", "security"),
+        ("charlie", "synthesis", "synthesis")]
+    assert [s["sequence"] for s in meta["steps"]] == [1, 2, 3]
     assert [s["service"] for s in meta["steps"]] == state["send"].order  # nothing invented
     assert all(s["status"] == "complete" and s["duration_ms"] >= 0 for s in meta["steps"])
     assert meta["elapsed_ms"] >= 0
@@ -100,32 +101,35 @@ def test_metadata_reflects_the_actual_orchestration_state(web):
 def test_refused_actions_are_counted_but_never_listed_as_steps(web):
     client, state, patch = web
     enable(patch)
-    state["script"] = lambda: Script(delegate(S), delegate(R), delegate(S), finish())
+    state["script"] = lambda: Script(delegate(S), delegate(R), delegate(S), delegate(C.SYNTHESIS), finish())
     meta = chat(client).json()["orchestration"]
-    assert meta["rejected_actions"] == 1 and meta["decisions"] == 4 and meta["executions"] == 2
-    assert [s["capability"] for s in meta["steps"]] == ["research", "security_assessment"]
+    assert meta["rejected_actions"] == 1 and meta["decisions"] == 5 and meta["executions"] == 3
+    assert [s["capability"] for s in meta["steps"]] == ["research", "security_assessment", "synthesis"]
 
 
 # 3. repeated capabilities, in execution order
 def test_repeated_capabilities_appear_in_execution_order_with_their_versions(web):
     client, state, patch = web
     enable(patch)
-    state["script"] = lambda: Script(delegate(R), delegate(S), delegate(R), delegate(S), finish())
+    state["script"] = lambda: Script(delegate(R), delegate(S), delegate(R), delegate(S), delegate(C.SYNTHESIS), finish())
     body = chat(client).json()
     steps = body["orchestration"]["steps"]
     assert [(s["sequence"], s["capability"], s["version"]) for s in steps] == [
         (1, "research", 1), (2, "security_assessment", 1), (3, "research", 2),
-        (4, "security_assessment", 2)]
-    assert [s["in_final_result"] for s in steps] == [False, False, True, True]
+        (4, "security_assessment", 2), (5, "synthesis", 1)]
+    assert [s["in_final_result"] for s in steps] == [False, False, True, True, True]
     assert body["findings"]["summary"] == "research-v2"  # the final result uses the newest
-    assert len(body["agent_activity"]) == 4  # the existing activity list still shows every run
+    assert len(body["agent_activity"]) == 5  # the existing activity list still shows every run
 
 
 def test_a_superseded_optional_result_is_flagged_and_left_out_of_the_response(web):
     client, state, patch = web
     enable(patch)
+    # The run ends through the final evaluation (budget = the five scripted executions): a stale
+    # synthesis that could still run would otherwise make Charlie re-run it before finishing.
     state["script"] = lambda: Script(delegate(R), delegate(S), delegate(Y), delegate(R),
                                      delegate(S), finish())
+    patch.setattr(ExecutionBudget, "from_env", classmethod(lambda cls: ExecutionBudget(max_executions=5)))
     body = chat(client).json()
     synthesis = next(s for s in body["orchestration"]["steps"] if s["capability"] == "synthesis")
     assert synthesis["in_final_result"] is False and body["synthesis"] is None
@@ -159,6 +163,10 @@ def test_policy_budget_completion_is_identified(web, monkeypatch, reason, script
 def test_optional_results_can_be_absent_and_stay_null(web):
     client, state, patch = web
     enable(patch)
+    # Ends through the final evaluation (budget = the two scripted executions), so no optional
+    # result ran; the default flow would now end with synthesis.
+    state["script"] = lambda: Script(delegate(R), delegate(S), finish())
+    patch.setattr(ExecutionBudget, "from_env", classmethod(lambda cls: ExecutionBudget(max_executions=2)))
     body = chat(client).json()
     for field in ("fact_check", "source_quality", "privacy_review", "synthesis"):
         assert body[field] is None

@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from .orchestration_state import OrchestrationState, ProposedAgent
 from .orchestration_view import OrchestrationMeta
 from .schemas import (
     FactCheckReview,
@@ -53,6 +54,29 @@ class DeckInfo(BaseModel):
     error: str | None = None
 
 
+class TeamSuggestions(BaseModel):
+    """What Charlie suggests when he finishes: text for the user to read, nothing executable.
+
+    Model-written and untrusted, so every field is bounded; a proposed agent names no service,
+    tool, model or permission, does not exist and cannot run (see ProposedAgent).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    follow_up_questions: list[str] = Field(default_factory=list, max_length=3)
+    proposed_agents: list[ProposedAgent] = Field(default_factory=list, max_length=3)
+
+
+def suggestions_from(state: OrchestrationState) -> "TeamSuggestions | None":
+    """The suggestions from the finish the application accepted, or None when there are none."""
+    if not (state.follow_up_questions or state.proposed_agents):
+        return None
+    return TeamSuggestions(
+        follow_up_questions=list(state.follow_up_questions),
+        proposed_agents=list(state.proposed_agents),
+    )
+
+
 class ChatResponse(BaseModel):
     request_id: str
     findings: ResearchFindings
@@ -68,3 +92,5 @@ class ChatResponse(BaseModel):
     orchestration: OrchestrationMeta | None = None
     # Present only when the PPT flag is on and the request asked for a deck.
     deck: DeckInfo | None = None
+    # Present only when Charlie's accepted finish carried suggestions; omitted otherwise.
+    suggestions: TeamSuggestions | None = None

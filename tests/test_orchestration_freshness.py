@@ -33,7 +33,10 @@ class VersionedSend(FakeSend):
 
 
 def run(*capabilities, end=finish(), send=None, budget=BIG):
-    actions = [delegate(c) for c in capabilities] + ([end] if end else [])
+    actions = [delegate(c) for c in capabilities]
+    if end and C.SYNTHESIS not in capabilities:
+        actions.append(delegate(C.SYNTHESIS))  # a finished run ends with synthesis (finish_blocker)
+    actions += [end] if end else []
     send = send or VersionedSend()
     result = run_iterative_pipeline(
         "q", RID, research_url="u-r", security_url="u-sec", specialist_urls=URLS, send=send,
@@ -118,11 +121,11 @@ def test_downstream_execution_is_rejected_when_security_is_stale(capability):
 def test_rejected_downstream_execution_never_calls_a_service():
     send = VersionedSend()
     script = Script(delegate(R), delegate(S), delegate(R), delegate(P), delegate(Y), delegate(S),
-                    finish())
+                    delegate(C.SYNTHESIS), finish())
     budget = ExecutionBudget(max_decisions=12, max_executions=10, max_rejected_actions=3)
     result = run_iterative_pipeline("q", RID, research_url="u-r", security_url="u-sec",
                                     specialist_urls=URLS, send=send, decide=script, budget=budget)
-    assert send.order == ["research", "security", "research", "security"]
+    assert send.order == ["research", "security", "research", "security", "synthesis"]
     rejected = [r.reason_code for r in result.orchestration.decision_history if r.status == "rejected"]
     assert rejected == ["dependency_stale", "dependency_stale"]
 
@@ -137,7 +140,10 @@ def test_fact_check_and_source_quality_only_need_the_latest_research():
     (Y, (R, S, Y)), (FC, (R, FC, S)), (SQ, (R, SQ, S)), (P, (R, S, P)),
 ])
 def test_stale_optional_results_are_left_out_of_the_final_response(optional, prefix):
-    result, send = run(*prefix, R, S)
+    # A stale synthesis that could still run blocks finish (finish_blocker), so for that case the run
+    # ends through the final evaluation: the budget is exactly the five scripted executions.
+    budget = ExecutionBudget(max_decisions=12, max_executions=5) if optional is Y else BIG
+    result, send = run(*prefix, R, S, budget=budget)
     legacy = result.to_legacy_dict()
     key = {FC: "fact_check", SQ: "source_quality", P: "privacy_review", Y: "synthesis"}[optional]
     assert key not in legacy  # not presented as current, and nothing replaced it
@@ -163,10 +169,12 @@ def test_fresh_optional_results_survive_beside_stale_ones():
 
 
 def test_optional_dependency_changes_make_a_synthesis_stale_in_the_loop():
-    consumed_then_changed, _ = run(R, S, FC, Y, FC)
+    # Each run ends through the final evaluation (budget = the scripted executions), because a stale
+    # synthesis that could still run would otherwise make Charlie re-run it before finishing.
+    consumed_then_changed, _ = run(R, S, FC, Y, FC, budget=ExecutionBudget(max_decisions=12, max_executions=5))
     assert "synthesis" not in consumed_then_changed.to_legacy_dict()
     assert "fact_check" in consumed_then_changed.to_legacy_dict()
-    appeared_later, _ = run(R, S, Y, FC)
+    appeared_later, _ = run(R, S, Y, FC, budget=ExecutionBudget(max_decisions=12, max_executions=4))
     assert "synthesis" not in appeared_later.to_legacy_dict()
 
 
@@ -208,7 +216,9 @@ def test_refreshing_security_allows_completion_with_current_results():
 def test_the_public_response_shape_is_unchanged_by_exclusions():
     from viharbot import web_app
 
-    result, _ = run(R, S, Y, R, S)
+    # Ends through the final evaluation (budget = the five scripted executions), leaving the stale
+    # synthesis out of the response.
+    result, _ = run(R, S, Y, R, S, budget=ExecutionBudget(max_decisions=12, max_executions=5))
     body = result.to_legacy_dict()
     chat = web_app.ChatResponse.model_validate({
         "request_id": body["request_id"], "findings": body["research"]["findings"],

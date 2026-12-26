@@ -9,6 +9,7 @@ from pathlib import Path
 from orchestration_helpers import C, Script, delegate, finish
 from pipeline_fixtures import FINDINGS, FakeSend
 from viharbot import web_app
+from viharbot.chat_models import suggestions_from
 from viharbot.live_events import EVENT_TYPES, check_stream, parse_event
 from viharbot.live_hooks import CancelToken
 from viharbot.live_stream import EventEmitter, drive
@@ -43,7 +44,8 @@ def live_work(decide, send=None, *, request_id="req-123", question="hello", spec
             specialist_urls=specialist_urls or URLS,
             send=send, decide=decide, emit=emitter, cancel=cancel, **kwargs)
         response = web_app.build_chat_response(
-            iterative.to_legacy_dict(), request_id, build_orchestration_meta(iterative))
+            iterative.to_legacy_dict(), request_id, build_orchestration_meta(iterative),
+            suggestions=suggestions_from(iterative.orchestration))
         state = iterative.orchestration
         return response, {
             "status": state.status, "completion_kind": state.completion_kind,

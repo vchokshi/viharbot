@@ -11,7 +11,7 @@ import logging
 
 import pytest
 
-from live_helpers import R, S, Script, VersionedSend, delegate, finish, live_work
+from live_helpers import R, S, Y, Script, VersionedSend, delegate, finish, live_work
 from test_live_stream import permits_available, wait_until, workers
 from viharbot.live_events import FAILURE_MESSAGES, TERMINAL_EVENT_TYPES, serialize_event
 from viharbot.live_hooks import CancelToken, OrchestrationCancelled
@@ -23,7 +23,7 @@ RID = "req-fault"
 
 
 def good_work():
-    return live_work(Script(delegate(R, "Research first."), delegate(S), finish()), VersionedSend(),
+    return live_work(Script(delegate(R, "Research first."), delegate(S), delegate(Y), finish()), VersionedSend(),
                      request_id=RID)
 
 

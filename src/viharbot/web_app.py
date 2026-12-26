@@ -23,7 +23,9 @@ from .dev_wiki import get_service as dev_wiki_service
 from .agentcore_runtime import add_agentcore_routes
 from .iterative_execution import iterative_orchestration_enabled, run_iterative_pipeline
 from .orchestration_view import OrchestrationMeta, build_orchestration_meta  # noqa: F401
-from .chat_models import AgentActivity, ChatRequest, ChatResponse, ChatTurn, DeckInfo  # noqa: F401
+from .chat_models import (  # noqa: F401
+    AgentActivity, ChatRequest, ChatResponse, ChatTurn, DeckInfo, TeamSuggestions, suggestions_from,
+)
 from .pixel.theme import tokens_css
 from .pixel_execution import fetch_deck, pixel_url, ppt_generation_enabled, run_pixel_stage, wants_deck
 from .team_models import team_models
@@ -324,7 +326,8 @@ def agent_urls() -> dict:
 
 
 def build_chat_response(
-    pipeline_result: dict, request_id: str, orchestration=None, deck: DeckInfo | None = None
+    pipeline_result: dict, request_id: str, orchestration=None, deck: DeckInfo | None = None,
+    suggestions=None,
 ) -> ChatResponse:
     """Assemble the validated public response. Shared by /api/chat and the live stream."""
     fact_check_payload = pipeline_result.get("fact_check", {}).get("result")
@@ -350,6 +353,7 @@ def build_chat_response(
         agent_activity=pipeline_result["agent_activity"],
         **({"orchestration": orchestration} if orchestration is not None else {}),
         **({"deck": deck} if deck is not None else {}),
+        **({"suggestions": suggestions} if suggestions is not None else {}),
     )
 
 
@@ -381,17 +385,19 @@ def chat(
         pipeline_args = (make_contextual_question(body), request_id)
         pipeline_urls = agent_urls()
         orchestration = None
+        suggestions = None
         if iterative_orchestration_enabled():
             # The live team: Charlie recommends one step at a time; application policy authorizes
             # each one. On whenever his planner is configured (an alias and a key), never by flag.
             iterative = run_iterative_pipeline(*pipeline_args, **pipeline_urls)
             pipeline_result = iterative.to_legacy_dict()
             orchestration = build_orchestration_meta(iterative)
+            suggestions = suggestions_from(iterative.orchestration)
         else:
             pipeline_result = run_pipeline(*pipeline_args, **pipeline_urls)
         # Optional step after the pipeline; a failure is reported in `deck`, never a 502.
         deck = add_deck_step(body.message, pipeline_result, request_id)
-        result = build_chat_response(pipeline_result, request_id, orchestration, deck)
+        result = build_chat_response(pipeline_result, request_id, orchestration, deck, suggestions)
         logger.info(
             "chat request completed",
             extra={
@@ -518,7 +524,8 @@ async def chat_stream(
             decision_number=max(state.decision_number, 1), execution_id=f"exec-{state.iteration + 1}",
             dependencies=used)
         response = build_chat_response(
-            pipeline_result, request_id, build_orchestration_meta(iterative), deck)
+            pipeline_result, request_id, build_orchestration_meta(iterative), deck,
+            suggestions_from(iterative.orchestration))
         state = iterative.orchestration
         return response, {
             "status": state.status, "completion_kind": state.completion_kind,

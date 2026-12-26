@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from live_helpers import FIXTURES, collect, live_work, types
+from live_conformance_helpers import NO_SYNTHESIS
 from orchestration_helpers import C, Script, delegate, finish
 from viharbot.live_events import (
     EVENT_TYPES,
@@ -107,13 +108,16 @@ def test_diagnostics_fields_exist_only_in_the_diagnostics_variant():
 
 def test_documented_scenarios_match_what_the_real_loop_does():
     """A fixture that drifts from the application's real behavior fails here."""
-    actual = collect(live_work(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish())))
+    actual = collect(live_work(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish()),
+                                  specialist_urls=NO_SYNTHESIS))
     assert types(actual) == [e["event_type"] for e in DOCS["A_successful_request"]["events"]]
     actual = collect(live_work(Script(delegate(C.SECURITY_ASSESSMENT), delegate(C.RESEARCH),
-                                      delegate(C.SECURITY_ASSESSMENT), finish())))
+                                      delegate(C.SECURITY_ASSESSMENT), finish()),
+                                  specialist_urls=NO_SYNTHESIS))
     assert types(actual) == [e["event_type"] for e in DOCS["B_policy_rejection"]["events"]]
     actual = collect(live_work(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT),
-                                      delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish())))
+                                      delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish()),
+                                  specialist_urls=NO_SYNTHESIS))
     assert types(actual) == [e["event_type"] for e in DOCS["C_evidence_supersession"]["events"]]
 
 

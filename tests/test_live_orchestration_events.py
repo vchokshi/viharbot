@@ -35,7 +35,7 @@ def test_events_do_not_change_what_the_orchestration_does():
         result = run_iterative_pipeline(
             "q", RID, research_url="u-r", security_url="u-sec", specialist_urls=URLS,
             send=VersionedSend(), emit=emit,
-            decide=Script(delegate(R), delegate(S), delegate(R), delegate(S), finish()))
+            decide=Script(delegate(R), delegate(S), delegate(R), delegate(S), delegate(C.SYNTHESIS), finish()))
         legacy = result.to_legacy_dict()
         legacy["agent_activity"] = [{**a, "duration_ms": 0} for a in legacy["agent_activity"]]
         o = result.orchestration
@@ -67,7 +67,7 @@ def test_remaining_budget_only_goes_down_across_decisions():
 
 # ---- delegation and agents --------------------------------------------------------------------
 def test_a_delegation_produces_the_documented_chain_with_real_identities_and_versions():
-    events, terminal = run(Script(delegate(R), delegate(S), finish()))
+    events, terminal = run(Script(delegate(R), delegate(S), delegate(C.SYNTHESIS), finish()))
     assert terminal == "orchestration_completed"
     chain = [e for e in events if e.correlation.decision_number == 1]
     assert [e.event_type for e in chain] == [
@@ -283,11 +283,11 @@ def test_a_late_planner_answer_is_reported_as_rejected_and_never_acted_on():
 
 # ---- completion -------------------------------------------------------------------------------
 def test_charlie_approved_completion_counts_match_the_real_run():
-    events, _ = run(Script(delegate(R), delegate(S), finish()))
+    events, _ = run(Script(delegate(R), delegate(S), delegate(C.SYNTHESIS), finish()))
     data = events[-1].data
     assert (data.status, data.completion_kind, data.completion_reason) == (
         "completed", "charlie_approved", "charlie_finished")
-    assert (data.decisions, data.executions) == (3, 2) and data.elapsed_ms >= 0
+    assert (data.decisions, data.executions) == (4, 3) and data.elapsed_ms >= 0
     assert [e.event_type for e in events[-2:]] == ["final_response", "orchestration_completed"]
 
 

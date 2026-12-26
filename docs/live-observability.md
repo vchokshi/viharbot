@@ -674,7 +674,7 @@ The page shows the model next to each speaker only when the event carries a `mod
 **Discrepancies found while establishing this, recorded rather than absorbed:**
 
 * **Stale fixtures.** The four success fixtures predated `ChatResponse.sage` and lacked `"sage": null`, which the real stream carries. They were updated; each change is that one line.
-* **One request cannot populate every section under default settings.** The default execution budget is six (`VIHARBOT_ORCH_MAX_EXECUTIONS`, ceiling twelve) and there are seven specialists, so a run that delegates to all of them ends with `orchestration_completed` under `policy_budget` and the last agent missing. Scenario F therefore uses a budget of seven.
+* **One request cannot populate every section under default settings.** When this was written the default execution budget was six, which could not cover seven specialists; it is now eight (`VIHARBOT_ORCH_MAX_EXECUTIONS`, ceiling twelve), enough for the full team. Scenario F uses that default, and its finish carries sample `suggestions`. Scenarios A to C run with no synthesis service configured, so their short streams stay as documented.
 * **No `403`.** Authentication is HTTP Basic: a bad or missing credential is `401`, and `503` means web authentication is not configured. The endpoint never returns `403`.
 * **After the first valid terminal event the page ignores everything** (see "Ordering and terminal guarantees").
 
