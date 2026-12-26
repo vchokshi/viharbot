@@ -2,7 +2,43 @@
 
 **Reconciled revision:** `main` at `9e149d2` (2026-11-06). This update corrected the agent roster, services, execution modes, authentication and deployment statements against the code. Line references in the [Phase 6.5 audit](audits/phase-6.5-architecture-audit.md) date from `f6fa545` (2026-10-28) and are historical. Statements below describe what the code does today; planned work is labelled **planned**. Earlier phase documents are kept as history and linked from the [README](../README.md).
 
-ViharBot is a browser chat that coordinates eight independently deployed FastAPI agent services (six core services plus Pixel and Sage) over plain private JSON REST. One coordinator identity, Charlie, can plan the work step by step. The application enforces every rule: a model recommends, the application authorizes, the agents execute, the application validates the result, and the application decides completion. All inference goes through Strands to the external LiteLLM proxy (the one scoped exception, Kepler on allowlisted Bedrock models, is [ADR-011](adr/ADR-011-kepler-inference-exception.md) and has no code that calls a model yet). No broker, A2A protocol, service mesh or provider-native inference is used.
+ViharBot is a browser chat that coordinates eight independently deployed FastAPI agent services (six core services plus Pixel and Sage) over plain private JSON REST. One coordinator identity, Charlie, can plan the work step by step. The application enforces every rule: a model recommends, the application authorizes, the agents execute, the application validates the result, and the application decides completion. All inference goes through Strands to the separately deployed, ViharBot-managed AWS LiteLLM proxy (ADR-012) (the one scoped exception, Kepler on allowlisted Bedrock models, is [ADR-011](adr/ADR-011-kepler-inference-exception.md) and has no code that calls a model yet). No broker, A2A protocol or service mesh is used; no direct provider inference is implemented for the connected team.
+
+## Deployment journey — December 2026 direction
+
+Develop locally on Docker Desktop, validate on DigitalOcean Stage, ultimately operate agents in AWS. Identity and capability are independent of placement. Promotion is explicit and founder-approved; a push to main does not deploy.
+
+```mermaid
+flowchart TB
+  subgraph Dev["Development — Docker Desktop / Compose"]
+    D["Web + eight agent services; six bound identities"]
+  end
+  G["GitHub — source, CI, review"]
+  subgraph Stage["Staging — DigitalOcean App Platform"]
+    S["Web + six agent services; memory acceptance"]
+  end
+  subgraph AWS["AWS — target production and existing lab infrastructure"]
+    P["Agent containers — ECS/Fargate candidate"]
+    A["Selected AgentCore runtimes — planned"]
+    L["Shared LiteLLM gateway — ADR-012"]
+    O["OpenMetadata + Airflow — separate lab"]
+    M["Shared IAM and governed memory — target"]
+    P -.-> M
+    A -.-> M
+    P --> L
+    A --> L
+  end
+  D --> G
+  G -->|approved Stage promotion| S
+  S -.->|future approved production promotion| P
+  S -.-> A
+  D --> L
+  S --> L
+```
+
+Solid promotion arrows describe the process, not proof of a currently running deployment. AWS agent placement is proposed, not decided per agent; Kepler retains the scoped ADR-011 inference exception. The gateway is self-managed in AWS, external to agent containers. OpenMetadata is not an agent runtime dependency. Current live cloud health is not independently verified.
+
+See [Charlie consulting design](charlie-consulting-persona.md) for the future persona specification; it does not change runtime behavior.
 
 ## Logical architecture: identities and capabilities
 
@@ -33,6 +69,8 @@ flowchart TB
 The bindings live in `src/viharbot/execution_config/bindings.toml`; the identity definitions in `src/viharbot/agent_identities/`. The application resolves a capability to an identity and a service from those bindings, and rejects a recommendation whose binding is missing, disabled or inconsistent. A capability marked `planned` can never run. Identities have no model alias of their own; the model for each service comes from that service's environment. Identity files record a *preferred model family* that is advisory only and currently differs from the runtime choice (for example Nova prefers a Gemini Pro family and runs on an OpenAI alias).
 
 ## Runtime architecture
+
+December update (#372): Charlie defaults to the available team, gives a concrete reason for skipping a capability, and schedules synthesis last when possible. Policy rejects premature completion while synthesis remains feasible and pending. Follow-up research and new-agent suggestions are display-only, not autonomous execution. Fresh end-to-end validation remains outstanding.
 
 ```mermaid
 flowchart LR
@@ -158,7 +196,7 @@ flowchart TB
   subgraph Local["Local Dev (verified in use)"]
     LC[Docker Compose: web + 8 agents]
   end
-  subgraph Stage["DigitalOcean Stage (template only; no app currently running)"]
+  subgraph Stage["DigitalOcean Stage (template and historical deployment; current health unverified)"]
     DW[web: public, Basic Auth]
     DA[6 agents (no Pixel or Sage): private, port 8000, /tmp memory]
   end
