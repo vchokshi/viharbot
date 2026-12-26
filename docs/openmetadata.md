@@ -8,18 +8,18 @@ The upstream OpenMetadata server image, unmodified, on AWS in the lab account (`
 
 | Piece | Choice |
 | --- | --- |
-| Server | ECS Fargate, 2 vCPU / 8 GB, image `openmetadata/server` pinned by tag in `variables.tf` |
+| Server | ECS Fargate, 4 vCPU / 12 GB (server and ingestion containers), image `openmetadata/server` pinned by tag in `variables.tf` |
 | Migration | A one-shot `migrate` container in the same task runs `openmetadata-ops.sh migrate`; the server starts only after it exits 0 |
 | Database | RDS PostgreSQL 16, `db.t4g.small`, private, encrypted, 7-day backups, deletion protection, password generated and held by RDS in Secrets Manager |
 | Search | Amazon OpenSearch 2.17, one `t3.medium.search` node, private subnet, encrypted at rest and in transit |
 | Edge | Application Load Balancer, ACM certificate, HTTPS only (port 80 redirects), **restricted to `allowed_cidrs`** |
 | State | Terraform local state in `deploy/aws/omd/` (git-ignored), as for the gateway |
 
-Not included: the OpenMetadata ingestion framework (Airflow). The catalog, UI, API, search and database run; scheduled connectors need a separate ingestion runner, which is future work. Metadata can be pushed to the API from any external ingestion runner meanwhile.
+Ingestion: the upstream ingestion image (Airflow 3 with the OpenMetadata pipeline plugin) runs as a second container in the server's task, so the server reaches it on `localhost:8080`. Its port is not exposed. Connectors are created and scheduled in the OpenMetadata UI; you do not use Airflow's own UI. Airflow has its own small database (`viharbot-omd-airflow`) and keeps pipeline definitions on EFS so they survive restarts. The task role can read object contents only in the buckets listed in `s3_read_bucket_arns`. With `s3_catalog_all_buckets = true` it can also list every bucket in the account and their objects, and read CloudWatch bucket metrics (needed by the S3 connector's Test Connection), but not read other buckets' contents. The Airflow admin account keeps its upstream default; it is reachable only inside the task.
 
 ## Cost (estimate, unverified; check the AWS pricing pages)
 
-Roughly 200 USD a month while running: Fargate about 75, OpenSearch about 55, RDS about 30, ALB about 20, plus storage and logs. There is no NAT gateway. Set `desired_count = 0` to stop the Fargate cost; RDS and OpenSearch keep billing until destroyed.
+Roughly 290 USD a month while running (about 90 of it is Airflow: the bigger task, a small database and EFS): Fargate about 160, OpenSearch about 55, RDS about 30, ALB about 20, plus storage and logs. There is no NAT gateway. Set `desired_count = 0` to stop the Fargate cost; RDS and OpenSearch keep billing until destroyed.
 
 ## Security notes and limits
 
