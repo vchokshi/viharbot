@@ -1572,6 +1572,19 @@
         "in_final_result": true
        }
       ]
+     },
+     "suggestions": {
+      "follow_up_questions": [
+       "Which of our storage accounts are publicly readable today?",
+       "How would we detect a download by an unknown party?"
+      ],
+      "proposed_agents": [
+       {
+        "name": "Cloud Posture Scout",
+        "purpose": "Checks bucket and storage permissions against a stated baseline.",
+        "why_it_helps": "Would turn the general exposure advice into a concrete finding."
+       }
+      ]
      }
     }
    }

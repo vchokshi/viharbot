@@ -10,7 +10,7 @@ import json
 from collections.abc import Collection
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .execution_bindings import OPERATIONAL_SERVICES, ExecutionBindingSet
 from .identity import Capability, CapabilityStatus, capability_status
@@ -18,7 +18,11 @@ from .identity_registry import AgentRegistry
 from .orchestration_state import (
     CANONICAL_ORDER,
     LEGACY_KEYS,
+    MAX_FOLLOW_UP_QUESTIONS,
+    MAX_PROPOSED_AGENTS,
+    MAX_QUESTION_CHARS,
     OrchestrationState,
+    ProposedAgent,
     StepResult,
 )
 from .pipeline_state import fact_check_payload, legacy_context_payload, legacy_findings_payload
@@ -117,6 +121,38 @@ class OrchestrationAction(BaseModel):
     capability: CapabilityName | None = None
     rationale: str = Field(min_length=1, max_length=300)
     unresolved_question: str | None = Field(default=None, min_length=1, max_length=200)
+    # Suggestions, meaningful only on `finish` (the application keeps them only then). They are
+    # untrusted text for the user to read: nothing here names a service, tool or permission.
+    follow_up_questions: tuple[str, ...] = ()
+    proposed_agents: tuple[ProposedAgent, ...] = ()
+
+    @field_validator("follow_up_questions", mode="before")
+    @classmethod
+    def _lenient_questions(cls, value: object) -> object:
+        """Clip and cap, never fail: a long suggestion must not fail the whole run."""
+        if not isinstance(value, (list, tuple)):
+            return ()
+        clipped = [" ".join(v.split())[:MAX_QUESTION_CHARS] for v in value if isinstance(v, str)]
+        return tuple(q for q in clipped if q)[:MAX_FOLLOW_UP_QUESTIONS]
+
+    @field_validator("proposed_agents", mode="before")
+    @classmethod
+    def _lenient_agents(cls, value: object) -> object:
+        """Keep the well-formed proposals (clipping over-long text); drop the rest."""
+        if not isinstance(value, (list, tuple)):
+            return ()
+        limits = {"name": 40, "purpose": 200, "why_it_helps": 200}
+        kept = []
+        for item in value:
+            if isinstance(item, ProposedAgent):
+                kept.append(item)
+            elif isinstance(item, dict) and set(item) <= set(limits):
+                try:
+                    kept.append(ProposedAgent(**{
+                        k: " ".join(str(v).split())[: limits[k]] for k, v in item.items()}))
+                except ValueError:
+                    continue
+        return tuple(kept)[:MAX_PROPOSED_AGENTS]
 
     @model_validator(mode="after")
     def _combination_is_valid(self) -> "OrchestrationAction":
@@ -210,6 +246,24 @@ def check_completion(state: OrchestrationState) -> str | None:
             return "mandatory_missing"
     if not step_is_fresh(state, state.latest(Capability.SECURITY_ASSESSMENT)):
         return "security_stale"
+    return None
+
+
+def finish_blocker(
+    state: OrchestrationState, allowed: Collection[Capability], *, final_evaluation: bool = False
+) -> str | None:
+    """None when Charlie's `finish` may be accepted now, otherwise a fixed reason code.
+
+    Beyond check_completion: when synthesis could be authorized right now and has no current
+    result, the team is not done, so one answer is produced before finishing. Nothing is demanded
+    that cannot run (service absent, time or repeat budget gone): `allowed` is what the
+    application would authorize now. The final evaluation only needs check_completion.
+    """
+    blocked = check_completion(state)
+    if blocked is not None or final_evaluation:
+        return blocked
+    if Capability.SYNTHESIS in allowed and fresh_latest(state, Capability.SYNTHESIS) is None:
+        return "synthesis_pending"
     return None
 
 

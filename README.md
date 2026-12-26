@@ -105,7 +105,7 @@ The older identity-routing and delegation flags no longer exist; their modules a
 
 ## Charlie's orchestration
 
-Each decision is a fresh, stateless planner call that can only propose `delegate <capability>` or `finish`. The application enforces dependencies (Research first; Security needs Research; Privacy Review and Synthesis need Research and Security), freshness of versioned results, budgets (8 decisions, 6 executions, 2 repeats, 240 seconds, 2 refused actions by default) and an absolute request deadline. A recommendation is never an authorization.
+Each decision is a fresh, stateless planner call that can only propose `delegate <capability>` or `finish`. The application enforces dependencies (Research first; Security needs Research; Privacy Review and Synthesis need Research and Security), freshness of versioned results, budgets (10 decisions, 8 executions, 2 repeats, 240 seconds, 2 refused actions by default) and an absolute request deadline. A recommendation is never an authorization.
 
 ## Live observability
 

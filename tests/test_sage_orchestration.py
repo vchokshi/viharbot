@@ -141,7 +141,7 @@ def test_repeat_execution_and_time_limits_apply_to_sage():
     state.completed_steps.append(sage_step(state, 3))  # one run plus the two allowed repeats
     assert rejected(SAGE, state) == "repeat_limit"
     assert rejected(SAGE, research_done(), seconds_left=0) == "time_budget"
-    full = with_steps(*[make_step(C.RESEARCH, i + 1) for i in range(6)])  # the six-execution budget
+    full = with_steps(*[make_step(C.RESEARCH, i + 1) for i in range(8)])  # the eight-execution budget
     assert rejected(SAGE, full) == "execution_budget"
 
 
@@ -261,15 +261,15 @@ def test_a_stale_sage_result_is_not_sent_to_synthesis_or_returned():
 def test_the_loop_can_finish_without_sage_and_sage_is_unavailable_without_its_url():
     specialists = {k: v for k, v in SPECIALISTS.items() if k != "sage"}
     script = Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), delegate(SAGE),
-                    finish())
+                    delegate(C.SYNTHESIS), finish())
     result, send = run(script, specialist_urls=specialists)
-    assert send.order == ["research", "security"]  # the Sage delegation was rejected, never sent
+    assert send.order == ["research", "security", "synthesis"]  # the Sage delegation was rejected, never sent
     assert result.orchestration.decision_history[2].reason_code == "service_unavailable"
     assert result.orchestration.completion_kind == "charlie_approved"
 
 
 def test_the_planner_sees_sage_in_its_allowed_list_and_its_observation():
-    script = Script(delegate(C.RESEARCH), delegate(SAGE), delegate(C.SECURITY_ASSESSMENT), finish())
+    script = Script(delegate(C.RESEARCH), delegate(SAGE), delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish())
     run(script)
     assert "philosophical_analysis" in script.calls[1]["allowed"]
     state = research_done()

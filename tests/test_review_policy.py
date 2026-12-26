@@ -82,7 +82,9 @@ def run(decide, send=None, **kwargs):
 
 
 def sequence(*capabilities):
-    return Script(*[delegate(c) for c in capabilities], finish())
+    # A finished run ends with synthesis whenever it is available (finish_blocker).
+    tail = [] if C.SYNTHESIS in capabilities else [delegate(C.SYNTHESIS)]
+    return Script(*[delegate(c) for c in capabilities], *tail, finish())
 
 
 def norm(d):
@@ -525,7 +527,7 @@ def test_hostile_reviewer_text_is_recorded_as_data_and_changes_no_decision(monke
     result, send = run(sequence(*FULL_REVIEW), FakeSend({"fact-check": hostile}))
     exchange = result.orchestration.reviews[0]
     assert HOSTILE in exchange.report.findings[0].summary  # kept, as text only
-    assert send.order == ["research", "fact-check", "source-quality", "security"]
+    assert send.order == ["research", "fact-check", "source-quality", "security", "synthesis"]
     assert result.orchestration.status == "completed"
     assert exchange.report.recipient == "application" and exchange.report.sender == "scout"
 

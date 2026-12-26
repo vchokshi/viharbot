@@ -77,7 +77,8 @@ def test_one_deadline_is_created_per_request_and_shared_everywhere(monkeypatch):
 
     monkeypatch.setattr(iterative_execution, "RequestDeadline", counting)
     clock = Clock()
-    script = TimedScript(clock, 1.0, delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish())
+    script = TimedScript(clock, 1.0, delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT),
+                         delegate(C.SYNTHESIS), finish())
     send = TimedSend(clock, 1.0)
     run(script, send=send, clock=clock)
     assert len(created) == 1
@@ -88,9 +89,12 @@ def test_one_deadline_is_created_per_request_and_shared_everywhere(monkeypatch):
 
 def test_each_request_gets_its_own_independent_deadline():
     clock_a, clock_b = Clock(), Clock()
-    script_a = TimedScript(clock_a, 0, delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish())
-    script_b = TimedScript(clock_b, 0, delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish())
-    run(script_a, send=TimedSend(clock_a, 100.0), clock=clock_a, budget=ExecutionBudget(max_seconds=250))
+    script_a = TimedScript(clock_a, 0, delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT),
+                           delegate(C.SYNTHESIS), finish())
+    script_b = TimedScript(clock_b, 0, delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT),
+                           delegate(C.SYNTHESIS), finish())
+    # Three services now run before finish: 3 x 80 s stays inside the 250 s budget (it was 2 x 100 s).
+    run(script_a, send=TimedSend(clock_a, 80.0), clock=clock_a, budget=ExecutionBudget(max_seconds=250))
     run(script_b, send=TimedSend(clock_b, 1.0), clock=clock_b, budget=ExecutionBudget(max_seconds=250))
     assert script_a.deadlines[0] is not script_b.deadlines[0]
     assert script_a.deadlines[0].expires_at == script_b.deadlines[0].expires_at == 250
@@ -100,11 +104,12 @@ def test_each_request_gets_its_own_independent_deadline():
 # 2, 3. remaining time only goes down
 def test_remaining_time_decreases_between_planning_calls_and_service_calls():
     clock = Clock()
-    script = TimedScript(clock, 2.0, delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish())
+    script = TimedScript(clock, 2.0, delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT),
+                         delegate(C.SYNTHESIS), finish())
     send = TimedSend(clock, 5.0)
     run(script, send=send, clock=clock)
-    assert script.remaining_at_call == [120.0, 113.0, 106.0]  # 2 s planning + 5 s service each
-    assert send.remaining_at_call == [118.0, 111.0]
+    assert script.remaining_at_call == [120.0, 113.0, 106.0, 99.0]  # 2 s planning + 5 s service each
+    assert send.remaining_at_call == [118.0, 111.0, 104.0]
     assert script.remaining_at_call == sorted(script.remaining_at_call, reverse=True)
 
 
@@ -253,8 +258,8 @@ def test_no_delegation_starts_once_the_deadline_has_passed():
 # 15, 16, 19. compatibility
 def test_four_argument_send_callbacks_work_in_the_loop():
     send = FakeSend()
-    result, _ = run(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish()), send=send)
-    assert send.order == ["research", "security"]
+    result, _ = run(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish()), send=send)
+    assert send.order == ["research", "security", "synthesis"]
     assert result.orchestration.status == "completed"
 
 
@@ -281,16 +286,16 @@ def test_request_ids_are_unchanged_everywhere():
         seen.append(request_id)
         return response(destination)
 
-    result, _ = run(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish()),
+    result, _ = run(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish()),
                     send=send, clock=clock)
-    assert seen == [RID, RID] and result.orchestration.request_id == RID
+    assert seen == [RID, RID, RID] and result.orchestration.request_id == RID
     assert result.to_legacy_dict()["request_id"] == RID
 
 
 def test_deadline_aware_senders_get_the_request_deadline():
     clock = Clock()
     send = TimedSend(clock, 1.0)
-    run(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish()), send=send, clock=clock)
+    run(Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish()), send=send, clock=clock)
     assert all(isinstance(d, RequestDeadline) for d in send.deadlines)
 
 
@@ -304,14 +309,14 @@ def test_logs_carry_timing_and_completion_reason_without_sensitive_text(caplog):
     clock = Clock()
     with caplog.at_level(logging.INFO):
         run(TimedScript(clock, 1.0, delegate(C.RESEARCH, "Reason text."),
-                        delegate(C.SECURITY_ASSESSMENT), finish("Enough.")),
+                        delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish("Enough.")),
             send=TimedSend(clock, 2.0), clock=clock)
     lines = [json.loads(JsonFormatter().format(r)) for r in caplog.records if r.name == "orchestrator"]
     assert all({"elapsed_ms", "remaining_ms"} <= set(l) for l in lines)
     assert [l["elapsed_ms"] for l in lines] == sorted(l["elapsed_ms"] for l in lines)
     assert lines[-1]["completion_reason"] == "charlie_finished"
     assert lines[-1]["completion_status"] == "charlie_approved"
-    assert lines[-1]["remaining_ms"] == pytest.approx((120 - 7) * 1000)  # 3 planning s + 2 services x 2 s
+    assert lines[-1]["remaining_ms"] == pytest.approx((120 - 10) * 1000)  # 4 planning s + 3 services x 2 s
     text = json.dumps(lines)
     for secret in ("SENSITIVE", "Reason text.", "Enough."):
         assert secret not in text

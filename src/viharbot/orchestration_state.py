@@ -57,6 +57,11 @@ MAX_GAP_CHARS = 200
 MAX_OBSERVATION_CHARS = 2000
 MAX_REJECTED_ACTIONS = 2
 
+# Suggestions Charlie may attach when he finishes. Bounded text only, shown to the user and never acted on.
+MAX_FOLLOW_UP_QUESTIONS = 3
+MAX_PROPOSED_AGENTS = 3
+MAX_QUESTION_CHARS = 200
+
 # Hard ceilings: environment overrides can never exceed these.
 _CEILINGS = {"decisions": 16, "executions": 12, "repeats": 3, "seconds": 300.0}
 
@@ -74,8 +79,8 @@ def _bounded(name: str, default, minimum, ceiling, cast):
 class ExecutionBudget(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    max_decisions: int = Field(default=8, ge=1)
-    max_executions: int = Field(default=6, ge=1)
+    max_decisions: int = Field(default=10, ge=1)
+    max_executions: int = Field(default=8, ge=1)
     max_repeats_per_capability: int = Field(default=2, ge=0)
     # 240 s. Research on gpt-6.1-sol alone takes about 35 s; with the other agents and the planner's
     # own calls, 120 s ran out before synthesis in a real run (issue #68). The ceiling stays 300 s.
@@ -86,9 +91,9 @@ class ExecutionBudget(BaseModel):
     def from_env(cls) -> "ExecutionBudget":
         """Defaults, optionally overridden by environment, always clamped to hard ceilings."""
         return cls(
-            max_decisions=_bounded("VIHARBOT_ORCH_MAX_DECISIONS", 8, 1, _CEILINGS["decisions"], int),
+            max_decisions=_bounded("VIHARBOT_ORCH_MAX_DECISIONS", 10, 1, _CEILINGS["decisions"], int),
             max_executions=_bounded(
-                "VIHARBOT_ORCH_MAX_EXECUTIONS", 6, 1, _CEILINGS["executions"], int
+                "VIHARBOT_ORCH_MAX_EXECUTIONS", 8, 1, _CEILINGS["executions"], int
             ),
             max_repeats_per_capability=_bounded(
                 "VIHARBOT_ORCH_MAX_REPEATS", 2, 0, _CEILINGS["repeats"], int
@@ -202,9 +207,34 @@ def build_observation(step: StepResult, stale: bool = False) -> Observation:
     )
 
 
+class ProposedAgent(BaseModel):
+    """A new agent role Charlie suggests. A proposal to read, never a capability.
+
+    It names nothing executable: no service, URL, model alias, tool or permission. A proposed
+    agent does not exist, cannot run and is not added to any registry by being proposed.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=40)
+    purpose: str = Field(min_length=1, max_length=200)
+    why_it_helps: str = Field(min_length=1, max_length=200)
+
+
+# Fixed, application-written guidance for rejections that need more than the bare code.
+_REJECTION_GUIDANCE = {
+    "synthesis_pending": (
+        "Synthesis is available and has no current result. Request synthesis, after every other "
+        "capability you intend to use, and finish once it is current."
+    ),
+}
+
+
 def rejection_notice(code: str) -> Observation:
     """A fixed, application-written notice. It never contains model or user text."""
-    return Observation(status="rejected", result_summary=f"The application rejected your last action: {code}.")
+    guidance = _REJECTION_GUIDANCE.get(code)
+    summary = f"The application rejected your last action: {code}."
+    return Observation(status="rejected", result_summary=f"{summary} {guidance}" if guidance else summary)
 
 
 class OrchestrationState(BaseModel):
@@ -231,6 +261,10 @@ class OrchestrationState(BaseModel):
     completion_reason: str | None = None
     elapsed_ms: float | None = None  # total orchestration time, set when the run ends
     completion_kind: Literal["charlie_approved", "policy_budget", "incomplete"] | None = None
+    # Charlie's suggestions from the `finish` the application accepted. Untrusted model text:
+    # bounded, display-only, never an input to authorization.
+    follow_up_questions: list[str] = Field(default_factory=list)
+    proposed_agents: list[ProposedAgent] = Field(default_factory=list)
 
     def latest(self, capability: Capability) -> StepResult | None:
         runs = [s for s in self.completed_steps if s.capability is capability]

@@ -878,6 +878,11 @@
           card.append(points);
         }
         if (synthesis?.caveats?.length) listSection(card, "A few caveats", synthesis.caveats);
+        if (result.suggestions) {
+          // Charlie's suggestions: text only. A proposed agent is an idea to review; it does not exist and cannot run.
+          listSection(card, "Questions worth asking next", result.suggestions.follow_up_questions);
+          listSection(card, "New agents Charlie suggests (proposals only; none exist yet)", (result.suggestions.proposed_agents || []).map((agent) => `${agent.name}: ${agent.purpose} Why it helps: ${agent.why_it_helps}`));
+        }
         const deckFrame = result.deck ? buildDeckFrame(result.deck) : null;
         if (deckFrame) card.append(deckFrame);
         if (live) card.append(buildLiveTabs(live, result));
