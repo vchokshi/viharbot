@@ -1,0 +1,50 @@
+variable "region" {
+  type    = string
+  default = "us-west-2"
+}
+
+variable "domain_name" {
+  type    = string
+  default = "omd.viharchokshi.com"
+}
+
+# REQUIRED, no default on purpose. OpenMetadata ships with a well-known first admin login, so the
+# load balancer must not be open to the whole internet until that password has been changed.
+# Example (kept out of git): allowed_cidrs = ["203.0.113.7/32"]
+variable "allowed_cidrs" {
+  type        = list(string)
+  description = "CIDR blocks allowed to reach the HTTPS listener"
+  validation {
+    condition     = length(var.allowed_cidrs) > 0
+    error_message = "Give at least one CIDR block."
+  }
+}
+
+# Upstream image, unmodified. Pin deliberately; OpenMetadata runs database migrations on start-up, so
+# downgrades are not supported. Verify the tag exists before changing it.
+variable "omd_image" {
+  type    = string
+  default = "docker.io/openmetadata/server:2.0.11"
+}
+
+variable "db_instance_class" {
+  type    = string
+  default = "db.t4g.small"
+}
+
+variable "search_instance_type" {
+  type    = string
+  default = "t3.medium.search"
+}
+
+# The OpenSearch service-linked role is account-wide and only one can exist. Set false if it already exists.
+variable "create_opensearch_service_linked_role" {
+  type    = bool
+  default = true
+}
+
+# Stays 0 until the stack is applied and the certificate validated; set 1 to start the server.
+variable "desired_count" {
+  type    = number
+  default = 0
+}
