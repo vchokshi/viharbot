@@ -163,7 +163,7 @@ def test_a_stale_sage_run_is_reported_when_new_evidence_supersedes_it():
     def work(emitter, cancel):
         iterative = run_iterative_pipeline(
             QUESTION, RID, research_url="u-r", security_url="u-sec", specialist_urls=SPECIALISTS,
-            send=send, decide=Script(*[delegate(c) for c in (R, SG, S)], finish()),
+            send=send, decide=Script(*[delegate(c) for c in (R, SG, S)], delegate(C.SYNTHESIS), finish()),
             emit=emitter, cancel=cancel)
         return web_app.build_chat_response(
             iterative.to_legacy_dict(), RID, build_orchestration_meta(iterative)), {

@@ -285,10 +285,10 @@ def test_service_openapi_contracts_do_not_change_with_the_flags(harness):
 def test_chat_response_schema_is_unchanged():
     from viharbot import web_app
 
-    # Optional fields were added later (`orchestration`, then `deck`); the original eight fields and
-    # their order are unchanged.
+    # Optional fields were added later (`orchestration`, then `deck`, then `suggestions`); the original
+    # eight fields and their order are unchanged.
     assert list(web_app.ChatResponse.model_fields) == [
         "request_id", "findings", "assessment", "fact_check", "source_quality",
         "privacy_review", "sage", "synthesis", "agent_activity",
-        "orchestration", "deck",
+        "orchestration", "deck", "suggestions",
     ]

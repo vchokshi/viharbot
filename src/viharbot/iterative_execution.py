@@ -49,6 +49,7 @@ from .orchestration_policy import (
     authorize_action,
     build_payload,
     check_completion,
+    finish_blocker,
     fresh_latest,
     fresh_results,
     input_versions,
@@ -283,7 +284,7 @@ def run_iterative_pipeline(
         context = DecisionContext(
             notice=notice,
             allowed_capabilities=allowed,
-            finish_allowed=check_completion(state) is None,
+            finish_allowed=finish_blocker(state, allowed, final_evaluation=final_evaluation) is None,
             deadline=deadline,
             final_evaluation=final_evaluation,
         )
@@ -352,12 +353,16 @@ def run_iterative_pipeline(
         rejection: str | None = None
         authorized = None
         if action.action == "finish":
-            rejection = check_completion(state)
+            rejection = finish_blocker(state, allowed, final_evaluation=final_evaluation)
             if rejection is None:
                 if deadline.expired():  # last check before accepting normal completion
                     return by_policy("time_budget")
                 state.record(DecisionRecord(decision_number=state.decision_number,
                                             requested_action="finish", status="completed"))
+                # Kept only from an accepted finish. Untrusted text for the user to read; it is
+                # never used to authorize anything.
+                state.follow_up_questions = list(action.follow_up_questions)
+                state.proposed_agents = list(action.proposed_agents)
                 return complete("charlie_approved", "charlie_finished", "completed")
         elif final_evaluation:
             rejection = "execution_budget"

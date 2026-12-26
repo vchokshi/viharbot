@@ -31,7 +31,10 @@ def run(decide, send=None, **kwargs):
 
 
 def plan(*capabilities, end=True):
-    return Script(*[delegate(c) for c in capabilities], *([finish()] if end else []))
+    actions = [delegate(c) for c in capabilities]
+    if end and C.SYNTHESIS not in capabilities:
+        actions.append(delegate(C.SYNTHESIS))  # a finished run ends with synthesis (finish_blocker)
+    return Script(*actions, *([finish()] if end else []))
 
 
 # 1, 2. Charlie's own completion
@@ -44,7 +47,7 @@ def test_charlie_finishing_with_valid_required_results_is_charlie_approved():
 
 
 def test_finish_before_the_required_results_exist_is_rejected():
-    script = Script(finish(), delegate(R), delegate(S), finish())
+    script = Script(finish(), delegate(R), delegate(S), delegate(C.SYNTHESIS), finish())
     result, _ = run(script)
     assert result.orchestration.decision_history[0].reason_code == "mandatory_missing"
     assert result.orchestration.completion_kind == "charlie_approved"
@@ -53,7 +56,8 @@ def test_finish_before_the_required_results_exist_is_rejected():
 # 3, 4, 5. execution budget exhausted: Charlie still evaluates the last result
 def test_charlie_evaluates_the_final_result_after_six_capabilities():
     script = plan(*ALL_SIX)
-    result, send = run(script)
+    # The default budget is now eight executions; pin six so the budget is used up by the sixth.
+    result, send = run(script, budget=ExecutionBudget(max_seconds=120.0, max_executions=6))
     assert len(send.calls) == 6 and len(script.calls) == 7  # a seventh decision: the evaluation
     assert script.calls[-1]["allowed"] == [] and script.calls[-1]["finish_allowed"] is True
     assert result.orchestration.completion_kind == "charlie_approved"
@@ -199,7 +203,7 @@ def test_logs_distinguish_charlie_policy_and_incomplete_endings(caplog):
     caplog.clear()
     with caplog.at_level(logging.INFO):
         with pytest.raises(OrchestrationFailed):
-            run(Script(finish(), finish()))
+            run(Script(finish(), delegate(C.SYNTHESIS), finish()))
     incomplete, _ = completion_line(caplog)
     assert incomplete["completion_status"] == "incomplete" and incomplete["error"] == "rejection_limit"
     assert "stale_excluded" not in incomplete
@@ -207,7 +211,9 @@ def test_logs_distinguish_charlie_policy_and_incomplete_endings(caplog):
 
 def test_logs_report_how_many_stale_results_were_excluded(caplog):
     with caplog.at_level(logging.INFO):
-        run(plan(R, S, Y, R, S), budget=ExecutionBudget(max_decisions=12, max_executions=10))
+        # A stale fact check is left out. (A stale synthesis can no longer be left out: finish_blocker
+        # makes Charlie re-run it, so the optional result that ends up stale here is the fact check.)
+        run(plan(R, FC, S, Y, R, S, Y), budget=ExecutionBudget(max_decisions=12, max_executions=10))
     final, _ = completion_line(caplog)
     assert final["stale_excluded"] == 1
 

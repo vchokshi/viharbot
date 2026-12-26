@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from live_conformance_helpers import GENERATED, SCENARIOS, fixture, regenerate, render, stable
+from live_conformance_helpers import (
+    FULL_TEAM_FINISH, GENERATED, SCENARIOS, fixture, regenerate, render, stable)
 from live_helpers import FIXTURES
 from orchestration_helpers import C, Script, delegate, finish
 from test_live_stream import frames_of, live, post  # noqa: F401  (live is a pytest fixture)
@@ -17,9 +18,10 @@ from viharbot.chat_models import ChatResponse
 from viharbot.live_events import EVENT_TYPES, check_stream, parse_event
 
 SUCCESS = [n for n in SCENARIOS if not n.startswith(("D_", "E_"))]
-# deck is sent only when a deck was requested, so no ordinary stream carries it.
-ALWAYS_PRESENT = set(ChatResponse.model_fields) - {"deck"}
-OPTIONAL_SECTIONS = ("fact_check", "source_quality", "privacy_review", "sage", "synthesis")
+# deck is sent only when a deck was requested, and suggestions only when Charlie's accepted finish
+# carried some, so an ordinary stream carries neither (the full-team stream carries suggestions).
+ALWAYS_PRESENT = set(ChatResponse.model_fields) - {"deck", "suggestions"}
+OPTIONAL_SECTIONS = ("fact_check", "source_quality", "privacy_review", "sage", "synthesis", "suggestions")
 
 
 def final_response_of(events):
@@ -68,7 +70,7 @@ def test_every_scenario_ends_with_exactly_one_terminal_and_nothing_after(name):
 def test_every_success_fixture_carries_every_chat_response_field(name):
     """Adding a ChatResponse field makes the stale fixtures fail here until they are updated."""
     response = final_response_of(fixture(name)["events"])
-    assert set(response) == ALWAYS_PRESENT
+    assert set(response) == ALWAYS_PRESENT | ({"suggestions"} if name == "F_full_team" else set())
     parsed = ChatResponse.model_validate(response)
     assert parsed.request_id == fixture(name)["events"][0]["request_id"]
 
@@ -95,11 +97,10 @@ def test_the_full_team_run_delegates_to_all_seven_specialists_in_order():
 def test_the_full_team_streams_over_http_exactly_as_documented(live):  # noqa: F811
     client, state, monkeypatch = live
     monkeypatch.setenv("SAGE_URL", "http://sage:8000/process")  # Sage is offered only when configured
-    monkeypatch.setenv("VIHARBOT_ORCH_MAX_EXECUTIONS", "7")  # seven specialists, default is six
     state.decide = lambda question: Script(
         delegate(C.RESEARCH), delegate(C.FACT_CHECK), delegate(C.SOURCE_QUALITY),
         delegate(C.SECURITY_ASSESSMENT), delegate(C.PRIVACY_REVIEW),
-        delegate(C.PHILOSOPHICAL_ANALYSIS), delegate(C.SYNTHESIS), finish())
+        delegate(C.PHILOSOPHICAL_ANALYSIS), delegate(C.SYNTHESIS), FULL_TEAM_FINISH)
     reply = post(client)
     assert reply.status_code == 200
     assert reply.headers["content-type"].startswith("text/event-stream")
@@ -115,7 +116,7 @@ def test_the_full_team_streams_over_http_exactly_as_documented(live):  # noqa: F
     assert [e.sequence for e in events] == list(range(1, len(events) + 1))
 
     response = next(e for e in frames if e["event"] == "final_response")["data"]["data"]["response"]
-    assert response["request_id"] == request_id and set(response) == ALWAYS_PRESENT
+    assert response["request_id"] == request_id and set(response) == ALWAYS_PRESENT | {"suggestions"}
     for section in OPTIONAL_SECTIONS:
         assert response[section], section
     assert ChatResponse.model_validate(response).sage is not None

@@ -30,7 +30,7 @@ FRAME = re.compile(r"^id: (evt-\d{6})\nevent: ([a-z_]+)\ndata: (\{.*\})$")
 
 
 def standard_script():
-    return Script(delegate(R, "Research first."), delegate(S), finish())
+    return Script(delegate(R, "Research first."), delegate(S), delegate(C.SYNTHESIS), finish())
 
 
 def frames_of(body: bytes) -> list[dict]:
@@ -274,8 +274,8 @@ def test_developer_diagnostics_are_off_by_default_and_gated_by_a_flag(live):
 def test_concurrent_streams_do_not_leak_events_or_share_sequences(live):
     client, state, _ = live
     state.decide = lambda question: (
-        Script(delegate(R), delegate(S), finish()) if question.startswith("A") else
-        Script(delegate(R), finish("too early?"), delegate(S), finish()))
+        Script(delegate(R), delegate(S), delegate(C.SYNTHESIS), finish()) if question.startswith("A") else
+        Script(delegate(R), finish("too early?"), delegate(S), delegate(C.SYNTHESIS), finish()))
 
     def run(index):
         message = ("A" if index % 2 == 0 else "B") + f" question {index}"
@@ -430,7 +430,7 @@ def loopback_server():
 
 def gated_planner(gate, calls):
     def decide(question):
-        script = Script(delegate(R), delegate(S), finish())
+        script = Script(delegate(R), delegate(S), delegate(C.SYNTHESIS), finish())
 
         def planner(state, context):
             calls.append(state.decision_number)

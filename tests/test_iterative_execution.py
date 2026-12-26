@@ -39,6 +39,9 @@ from viharbot.pipeline_state import AgentActivity
 QUESTION = "SENSITIVE-QUESTION-TEXT about our access review"
 SERVICE_URLS = {"fact_check": "u-f", "source_quality": "u-s", "privacy_review": "u-p",
                 "synthesis": "u-y"}
+# No synthesis service: the finish rule only demands synthesis when it could run, so a test whose point is
+# a minimal run (no optional results) makes it unavailable instead of adding it.
+NO_SYNTHESIS_URLS = {k: v for k, v in SERVICE_URLS.items() if k != "synthesis"}
 FULL = [C.RESEARCH, C.FACT_CHECK, C.SOURCE_QUALITY, C.SECURITY_ASSESSMENT, C.PRIVACY_REVIEW,
         C.SYNTHESIS]
 
@@ -53,8 +56,10 @@ def run(decide, send=None, **kwargs):
     return result, send
 
 
-def sequence(*capabilities, end=True):
+def sequence(*capabilities, end=True, synthesis=True):
     actions = [delegate(c) for c in capabilities]
+    if end and synthesis and C.SYNTHESIS not in capabilities:
+        actions.append(delegate(C.SYNTHESIS))  # a finished run now ends with synthesis (finish_blocker)
     return Script(*actions, *([finish()] if end else []))
 
 
@@ -66,14 +71,16 @@ def norm(d):
 def test_charlie_makes_multiple_decisions_and_each_sees_updated_state():
     script = sequence(C.RESEARCH, C.SECURITY_ASSESSMENT)
     result, send = run(script)
-    assert send.order == ["research", "security"]
-    assert [c["decision"] for c in script.calls] == [1, 2, 3]
+    assert send.order == ["research", "security", "synthesis"]
+    assert [c["decision"] for c in script.calls] == [1, 2, 3, 4]
     assert [c["completed"] for c in script.calls] == [
-        [], [("research", 1)], [("research", 1), ("security_assessment", 1)]]
+        [], [("research", 1)], [("research", 1), ("security_assessment", 1)],
+        [("research", 1), ("security_assessment", 1), ("synthesis", 1)]]
     assert script.calls[0]["allowed"] == ["research"]
-    assert script.calls[0]["finish_allowed"] is False and script.calls[2]["finish_allowed"] is True
+    # Research and security are enough for check_completion, but finishing waits for synthesis.
+    assert [c["finish_allowed"] for c in script.calls] == [False, False, False, True]
     assert result.orchestration.status == "completed"
-    assert result.orchestration.decision_number == 3 and result.orchestration.iteration == 2
+    assert result.orchestration.decision_number == 4 and result.orchestration.iteration == 3
 
 
 def test_approved_capabilities_execute_through_their_bindings():
@@ -85,8 +92,7 @@ def test_approved_capabilities_execute_through_their_bindings():
         ("security_assessment", "cipher", "security"),
         ("privacy_review", "cipher", "privacy-review"), ("synthesis", "charlie", "synthesis")]
     assert [r.status for r in result.orchestration.decision_history] == ["executed"] * 6 + ["completed"]
-    # Six executions use the whole default budget, but Charlie still evaluates the last
-    # result once and finishes it himself.
+    # Six executions fit inside the default budget of eight, and Charlie finishes himself.
     assert result.orchestration.status == "completed"
     assert result.orchestration.completion_reason == "charlie_finished"
     assert result.orchestration.completion_kind == "charlie_approved"
@@ -124,7 +130,8 @@ def test_payloads_keep_the_legacy_shape_in_a_different_order():
 
 # 17. no fabricated results; additional review
 def test_minimal_completion_leaves_optional_results_absent():
-    result, send = run(sequence(C.RESEARCH, C.SECURITY_ASSESSMENT))
+    result, send = run(sequence(C.RESEARCH, C.SECURITY_ASSESSMENT, synthesis=False),
+                       specialist_urls=NO_SYNTHESIS_URLS)
     legacy = result.to_legacy_dict()
     assert list(legacy) == ["request_id", "agent_activity", "research", "security"]
     state = result.state
@@ -134,9 +141,9 @@ def test_minimal_completion_leaves_optional_results_absent():
 
 def test_charlie_can_request_additional_review_after_seeing_results():
     script = Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT),
-                    delegate(C.PRIVACY_REVIEW, unresolved_question="Is PII exposed?"), finish())
+                    delegate(C.PRIVACY_REVIEW, unresolved_question="Is PII exposed?"), delegate(C.SYNTHESIS), finish())
     result, send = run(script)
-    assert send.order == ["research", "security", "privacy-review"]
+    assert send.order == ["research", "security", "privacy-review", "synthesis"]
     assert result.to_legacy_dict()["privacy_review"]["agent"] == "privacy-review"
     assert result.orchestration.pending_gaps == ["Is PII exposed?"]
     assert script.calls[2]["allowed"][-2:] == ["privacy_review", "synthesis"]
@@ -144,7 +151,7 @@ def test_charlie_can_request_additional_review_after_seeing_results():
 
 def test_the_unresolved_question_is_never_sent_to_a_service():
     script = Script(delegate(C.RESEARCH, unresolved_question="SEND-THIS-TO-RESEARCH"),
-                    delegate(C.SECURITY_ASSESSMENT), finish())
+                    delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish())
     _, send = run(script)
     assert "SEND-THIS-TO-RESEARCH" not in json.dumps([c["payload"] for c in send.calls])
     assert send.payload("research") == {"question": QUESTION}
@@ -153,7 +160,7 @@ def test_the_unresolved_question_is_never_sent_to_a_service():
 # 9. repeats keep provenance
 def test_repeated_research_marks_security_stale_until_it_is_rerun():
     script = Script(delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), delegate(C.RESEARCH),
-                    finish("done?"), delegate(C.SECURITY_ASSESSMENT), finish())
+                    finish("done?"), delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish())
     result, send = run(script)
     state = result.orchestration
     assert [s.version for s in state.completed_steps if s.capability is C.RESEARCH] == [1, 2]
@@ -161,7 +168,7 @@ def test_repeated_research_marks_security_stale_until_it_is_rerun():
         {"research": 1}, {"research": 2}]
     assert script.calls[3]["finish_allowed"] is False  # stale security
     assert [r.reason_code for r in state.decision_history if r.status == "rejected"] == ["security_stale"]
-    assert len(result.to_legacy_dict()["agent_activity"]) == 4  # repeats stay visible
+    assert len(result.to_legacy_dict()["agent_activity"]) == 5  # repeats stay visible (R, S, R, S, synthesis)
 
 
 def test_repeats_stop_at_the_per_capability_limit():
@@ -175,7 +182,7 @@ def test_repeats_stop_at_the_per_capability_limit():
 
 def test_repeat_limit_rejection_is_not_executed():
     send = FakeSend()
-    script = Script(*[delegate(C.RESEARCH)] * 4, delegate(C.SECURITY_ASSESSMENT), finish())
+    script = Script(*[delegate(C.RESEARCH)] * 4, delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish())
     result, _ = run(script, send=send, budget=ExecutionBudget(max_decisions=12, max_executions=12,
                                                               max_rejected_actions=3))
     assert send.order.count("research") == 3
@@ -218,10 +225,11 @@ def test_unavailable_service_blocks_execution():
 
 # 12, 13, 14. completion policy and bounded failure
 def test_premature_finish_is_rejected_and_never_ends_the_task():
-    script = Script(finish(), delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), finish())
+    script = Script(finish(), delegate(C.RESEARCH), delegate(C.SECURITY_ASSESSMENT), delegate(C.SYNTHESIS), finish())
     result, send = run(script)
     assert result.orchestration.decision_history[0].reason_code == "mandatory_missing"
-    assert result.orchestration.status == "completed" and send.order == ["research", "security"]
+    assert result.orchestration.status == "completed"
+    assert send.order == ["research", "security", "synthesis"]
 
 
 def test_repeated_premature_finish_fails_without_hiding_missing_results():
@@ -234,7 +242,8 @@ def test_repeated_premature_finish_fails_without_hiding_missing_results():
 def test_finish_after_required_work_does_no_extra_inference():
     script = sequence(C.RESEARCH, C.SECURITY_ASSESSMENT)
     result, send = run(script)
-    assert len(script.calls) == 3 and send.order == ["research", "security"]
+    # One planning call per decision: three delegations, then the finish. Nothing extra.
+    assert len(script.calls) == 4 and send.order == ["research", "security", "synthesis"]
     assert result.orchestration.status == "completed"
 
 
@@ -518,9 +527,10 @@ def test_iterative_mode_keeps_the_public_response_contract(web):
                           "privacy_review", "sage", "synthesis", "agent_activity", "orchestration"]
     assert body["orchestration"]["mode"] == "iterative"
     assert body["request_id"] == RID and body["findings"] and body["assessment"]
-    for field in ("fact_check", "source_quality", "privacy_review", "synthesis"):
+    for field in ("fact_check", "source_quality", "privacy_review"):
         assert body[field] is None
-    assert [a["agent"] for a in body["agent_activity"]] == ["research", "security"]
+    assert body["synthesis"] is not None  # the default finished run ends with synthesis
+    assert [a["agent"] for a in body["agent_activity"]] == ["research", "security", "synthesis"]
     assert "rationale" not in json.dumps(body) and "unresolved" not in json.dumps(body)
 
 
@@ -544,7 +554,7 @@ def test_requests_cannot_influence_the_orchestration(web):
         "model_alias": "evil/m", "research_url": "http://evil"},
         headers={"X-Capability": "synthesis"})
     assert reply.status_code == 200
-    assert state["send"].order == ["research", "security"]  # only Charlie's authorized actions
+    assert state["send"].order == ["research", "security", "synthesis"]  # only Charlie's authorized actions
     assert all("evil" not in c["url"] for c in state["send"].calls)
 
 
@@ -707,10 +717,11 @@ def test_charlies_prompt_is_accurate_and_claims_no_unavailable_abilities():
 def test_logs_distinguish_recommended_authorized_executed_and_completed(caplog):
     with caplog.at_level(logging.INFO):
         run(Script(delegate(C.RESEARCH, "Reason text."), finish(), delegate(C.SECURITY_ASSESSMENT),
-                   finish()))
+                   delegate(C.SYNTHESIS), finish()))
     lines = [json.loads(JsonFormatter().format(r)) for r in caplog.records if r.name == "orchestrator"]
     statuses = [l["action_status"] for l in lines]
     assert statuses == ["recommended", "authorized", "executed", "recommended", "rejected",
+                        "recommended", "authorized", "executed",
                         "recommended", "authorized", "executed", "recommended", "completed"]
     assert all({"elapsed_ms", "remaining_ms"} <= set(l) for l in lines)
     executed = next(l for l in lines if l["action_status"] == "executed")
@@ -749,4 +760,5 @@ def test_no_inference_or_network_during_the_loop(monkeypatch):
     result = run_iterative_pipeline(QUESTION, RID, research_url="u-r", security_url="u-sec",
                                     specialist_urls=SERVICE_URLS,
                                     decide=sequence(C.RESEARCH, C.SECURITY_ASSESSMENT))
-    assert result.orchestration.status == "completed" and send.order == ["research", "security"]
+    assert result.orchestration.status == "completed"
+    assert send.order == ["research", "security", "synthesis"]

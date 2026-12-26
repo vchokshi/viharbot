@@ -162,8 +162,8 @@ After each execution Charlie sees an `Observation` derived only from the validat
 
 | Budget | Default | Ceiling |
 |---|---|---|
-| Decisions | 8 | 16 |
-| Delegated executions | 6 | 12 |
+| Decisions | 10 | 16 |
+| Delegated executions | 8 | 12 |
 | Repeats per capability (beyond the first run) | 2 | 3 |
 | Total duration | 240 s | 300 s |
 | Rejected actions | 2 | n/a |
@@ -172,7 +172,7 @@ The deadline above enforces the duration budget. The first four can be set with 
 
 ## Completion policy
 
-Finishing needs research and a security assessment based on the latest research. Optional results may be absent, and nothing is fabricated. Each ending has a **reason** and a **kind**, kept in internal state and logs only:
+Finishing needs research and a security assessment based on the latest research, and, whenever synthesis could be authorized right now (its service is configured, and time and repeat budgets allow it) and has no current result, a current synthesis: otherwise the finish is refused with the code `synthesis_pending` and Charlie is told to request synthesis. Nothing is demanded that cannot run, and the final evaluation after the execution budget only needs the mandatory results. Other optional results may be absent, and nothing is fabricated. Each ending has a **reason** and a **kind**, kept in internal state and logs only:
 
 | Kind | Meaning | Reasons |
 |---|---|---|
@@ -276,3 +276,9 @@ Every action is validated by the application: unknown capabilities, disabled bin
 - Only the six implemented capabilities can be delegated. Charlie cannot request a new capability, parallel work or a different model.
 
 See [live-observability.md](live-observability.md) for the streaming endpoint (`POST /api/chat/stream`) that reports these steps as they happen.
+
+## Full team by default, and Charlie's suggestions
+
+Charlie's instructions ask for the full team by default: research, security, fact check, source quality, privacy review, philosophical analysis (Sage), and synthesis last. He may skip a capability only for a concrete reason that this request gains nothing from it, and he names the skipped capability and the reason in his finish rationale. The default budget (10 decisions, 8 executions) fits seven specialists and a finishing decision. The application, not the prompt, guarantees the one rule that matters for the answer: a finish is refused until synthesis is current whenever it can run (`finish_blocker` in `orchestration_policy.py`).
+
+When Charlie finishes he may also return up to three `follow_up_questions` (each up to 200 characters) and up to three `proposed_agents` (a name up to 40 characters, a purpose and a "why it helps", each up to 200). They are **display-only text**: kept only from a finish the application accepted, returned in the optional `suggestions` field of the chat response (omitted when empty) and shown in the web page as plain text. A proposed agent does not exist, cannot run and is never added to a registry or granted a capability, a service, a model or a permission; it has no field that could name one. Over-long or excess suggestions are clipped or dropped, and a malformed proposal is discarded, so a suggestion can never fail a run. Reviewing a proposal and deciding whether to build it is a human decision under the usual process.

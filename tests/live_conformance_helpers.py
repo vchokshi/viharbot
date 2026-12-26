@@ -28,12 +28,26 @@ from viharbot.delegation import PlannerInferenceError
 from viharbot.live_events import serialize_event
 from viharbot.live_hooks import CancelToken
 from viharbot.live_stream import EventEmitter, drive
-from viharbot.orchestration_state import ExecutionBudget
+from viharbot.orchestration_policy import OrchestrationAction
+from viharbot.orchestration_state import ExecutionBudget, ProposedAgent
 
 SQ = C.SOURCE_QUALITY
-# Seven specialists need seven executions; the default allows six (the ceiling is twelve), so no
-# request under default settings can populate every optional ChatResponse section.
+# Seven specialists need seven executions. The default budget (eight) now covers a full team; this
+# fixed budget keeps the documented full-team stream independent of the default.
 FULL_TEAM_BUDGET = ExecutionBudget(max_seconds=120.0, max_executions=7)
+
+# Charlie's accepted finish, with the suggestions he attaches. Shared by the documented full-team
+# stream and the HTTP test so the two cannot drift apart.
+FULL_TEAM_FINISH = OrchestrationAction(
+    action="finish",
+    rationale="Every capability ran and synthesis is current.",
+    follow_up_questions=("Which of our storage accounts are publicly readable today?",
+                         "How would we detect a download by an unknown party?"),
+    proposed_agents=(ProposedAgent(
+        name="Cloud Posture Scout",
+        purpose="Checks bucket and storage permissions against a stated baseline.",
+        why_it_helps="Would turn the general exposure advice into a concrete finding."),),
+)
 VOLATILE = {"timestamp", "duration_ms", "elapsed_ms", "remaining_budget_ms"}
 
 
@@ -78,13 +92,22 @@ def _recipe(name):
     if name == "F_full_team":
         # Every specialist, Sage included, so the final ChatResponse has every optional section set.
         return (Script(delegate(R), delegate(FC), delegate(SQ), delegate(S), delegate(P),
-                       delegate(C.PHILOSOPHICAL_ANALYSIS), delegate(Y), finish()), VersionedSend(), False)
+                       delegate(C.PHILOSOPHICAL_ANALYSIS), delegate(Y), FULL_TEAM_FINISH),
+                VersionedSend(), False)
     raise KeyError(name)
 
 
 # The Sage service is offered to Charlie only where its URL is configured; the full-team run configures it.
 WITH_SAGE = {"fact_check": "u-f", "source_quality": "u-s", "privacy_review": "u-p", "synthesis": "u-y",
              "sage": "u-sage"}
+
+
+# Scenarios A to C document the minimal flow (research, security, finish). Charlie may finish there
+# only when synthesis could not run, so they run with no synthesis service: the fixtures stay as
+# documented and still show policy rejection and evidence supersession. F is the full flow.
+NO_SYNTHESIS = {"fact_check": "u-f", "source_quality": "u-s", "privacy_review": "u-p"}
+MINIMAL_FLOW = {"A_successful_request", "A_successful_request_with_diagnostics",
+                "B_policy_rejection", "C_evidence_supersession"}
 
 
 # Scenarios whose fixture this module reproduces byte for byte (a fixed clock and timestamps).
@@ -111,7 +134,7 @@ def regenerate(name, *, request_id=None, step=0.25):
     full = name == "F_full_team"
     work = live_work(decide, send, request_id=request_id, clock=clock,
                      budget=FULL_TEAM_BUDGET if full else FIXED_TIME_BUDGET,
-                     specialist_urls=WITH_SAGE if full else None)
+                     specialist_urls=WITH_SAGE if full else (NO_SYNTHESIS if name in MINIMAL_FLOW else None))
     with _stepped_timers(step):
         drive(emitter, work, CancelToken())
     return [json.loads(serialize_event(e)) for e in events]

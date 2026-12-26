@@ -441,7 +441,8 @@ def test_chat_survives_a_pixel_failure(client, monkeypatch):
 def fake_iterative(question, request_id, **kwargs):
     state = SimpleNamespace(status="completed", completion_kind="charlie_approved",
                             completion_reason="charlie_finished", decision_number=1, completed_steps=[],
-                            iteration=6, latest=lambda capability: None)
+                            iteration=6, latest=lambda capability: None,
+                            follow_up_questions=[], proposed_agents=[])
     return SimpleNamespace(to_legacy_dict=pipeline_result, orchestration=state)
 
 
