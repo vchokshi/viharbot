@@ -48,3 +48,24 @@ variable "desired_count" {
   type    = number
   default = 0
 }
+
+# Upstream OpenMetadata ingestion image (Airflow with the OpenMetadata pipeline plugin), same version as the server.
+variable "ingestion_image" {
+  type    = string
+  default = "docker.io/openmetadata/ingestion:2.0.11"
+}
+
+# Buckets the ingestion task role may read. Empty means no S3 access at all. Read-only, list and get only.
+variable "s3_read_bucket_arns" {
+  type        = list(string)
+  description = "Bucket ARNs (arn:aws:s3:::name) the ingestion can read"
+  default     = []
+}
+
+# Lets the catalog see every bucket in the account: list the buckets, find their regions, list their objects, and
+# read CloudWatch bucket-size metrics. It does NOT allow reading object contents; that stays limited to
+# s3_read_bucket_arns above. Needed because the S3 connector's test connection lists all buckets.
+variable "s3_catalog_all_buckets" {
+  type    = bool
+  default = false
+}

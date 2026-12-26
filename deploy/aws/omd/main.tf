@@ -210,6 +210,122 @@ resource "aws_opensearch_domain" "main" {
 
 data "aws_caller_identity" "current" {}
 
+# ---------- Airflow (OpenMetadata ingestion) ----------
+# Runs as a second container in the server's task, so the server reaches it on localhost:8080. Port 8080 is not
+# exposed by the load balancer or the task security group. Pipeline definitions are kept on EFS so they survive
+# task restarts. Airflow gets its own small database instance (the server's database cannot be extended from
+# Terraform without a connection into the private subnet).
+resource "aws_db_instance" "airflow" {
+  identifier                  = "${local.name}-airflow"
+  engine                      = "postgres"
+  engine_version              = "16"
+  instance_class              = "db.t4g.micro"
+  allocated_storage           = 20
+  storage_type                = "gp3"
+  storage_encrypted           = true
+  db_name                     = "airflow_db"
+  username                    = "airflow"
+  manage_master_user_password = true
+  db_subnet_group_name        = aws_db_subnet_group.main.name
+  vpc_security_group_ids      = [aws_security_group.db.id]
+  publicly_accessible         = false
+  backup_retention_period     = 7
+  deletion_protection         = true
+  skip_final_snapshot         = false
+  final_snapshot_identifier   = "${local.name}-airflow-final"
+  auto_minor_version_upgrade  = true
+  apply_immediately           = false
+}
+
+resource "aws_security_group" "efs" {
+  name_prefix = "${local.name}-efs-"
+  vpc_id      = data.aws_vpc.default.id
+  description = "EFS for Airflow pipeline definitions, reachable only from the OpenMetadata tasks"
+  ingress {
+    from_port       = 2049
+    to_port         = 2049
+    protocol        = "tcp"
+    security_groups = [aws_security_group.task.id]
+  }
+  lifecycle { create_before_destroy = true }
+}
+
+resource "aws_efs_file_system" "airflow" {
+  encrypted = true
+  tags      = { Name = "${local.name}-airflow" }
+}
+
+resource "aws_efs_mount_target" "airflow" {
+  count           = 2
+  file_system_id  = aws_efs_file_system.airflow.id
+  subnet_id       = aws_subnet.private[count.index].id
+  security_groups = [aws_security_group.efs.id]
+}
+
+resource "aws_efs_access_point" "airflow" {
+  for_each       = toset(["dag_generated_configs", "dags"])
+  file_system_id = aws_efs_file_system.airflow.id
+  posix_user {
+    uid = 50000
+    gid = 0
+  }
+  root_directory {
+    path = "/${each.key}"
+    creation_info {
+      owner_uid   = 50000
+      owner_gid   = 0
+      permissions = "0755"
+    }
+  }
+}
+
+# Task role: what the running containers may do. Distinct from the execution role, which only starts the task.
+resource "aws_iam_role" "task" {
+  name               = "${local.name}-task"
+  assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
+}
+
+data "aws_iam_policy_document" "task" {
+  statement {
+    actions   = ["elasticfilesystem:ClientMount", "elasticfilesystem:ClientWrite"]
+    resources = [aws_efs_file_system.airflow.arn]
+  }
+  dynamic "statement" {
+    for_each = length(var.s3_read_bucket_arns) > 0 ? [1] : []
+    content {
+      actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+      resources = var.s3_read_bucket_arns
+    }
+  }
+  dynamic "statement" {
+    for_each = var.s3_catalog_all_buckets ? [1] : []
+    content {
+      actions   = ["s3:ListAllMyBuckets", "cloudwatch:GetMetricData"]
+      resources = ["*"]
+    }
+  }
+  dynamic "statement" {
+    for_each = var.s3_catalog_all_buckets ? [1] : []
+    content {
+      actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+      resources = ["arn:aws:s3:::*"]
+    }
+  }
+  dynamic "statement" {
+    for_each = length(var.s3_read_bucket_arns) > 0 ? [1] : []
+    content {
+      actions   = ["s3:GetObject"]
+      resources = [for b in var.s3_read_bucket_arns : "${b}/*"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "task" {
+  name   = "airflow-efs-and-s3-read"
+  role   = aws_iam_role.task.id
+  policy = data.aws_iam_policy_document.task.json
+}
+
 # ---------- logs and execution role ----------
 resource "aws_cloudwatch_log_group" "omd" {
   name              = "/ecs/${local.name}"
@@ -239,7 +355,7 @@ resource "aws_iam_role_policy_attachment" "execution_managed" {
 data "aws_iam_policy_document" "execution_secrets" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_db_instance.main.master_user_secret[0].secret_arn]
+    resources = [aws_db_instance.main.master_user_secret[0].secret_arn, aws_db_instance.airflow.master_user_secret[0].secret_arn]
   }
 }
 
@@ -318,7 +434,8 @@ resource "aws_ecs_cluster" "main" {
 
 locals {
   omd_env = [
-    { name = "SERVER_HOST_API_URL", value = "https://${var.domain_name}/api" },
+    { name = "SERVER_HOST_API_URL", value = "http://localhost:8585/api" },
+    { name = "PIPELINE_SERVICE_CLIENT_ENDPOINT", value = "http://localhost:8080" },
     { name = "OPENMETADATA_HEAP_OPTS", value = "-Xmx3G -Xms3G" },
     { name = "DB_DRIVER_CLASS", value = "org.postgresql.Driver" },
     { name = "DB_SCHEME", value = "postgresql" },
@@ -349,9 +466,25 @@ resource "aws_ecs_task_definition" "omd" {
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 2048
-  memory                   = 8192
+  cpu                      = 4096
+  memory                   = 12288
   execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.task.arn
+
+  dynamic "volume" {
+    for_each = aws_efs_access_point.airflow
+    content {
+      name = volume.key
+      efs_volume_configuration {
+        file_system_id     = aws_efs_file_system.airflow.id
+        transit_encryption = "ENABLED"
+        authorization_config {
+          access_point_id = volume.value.id
+          iam             = "ENABLED"
+        }
+      }
+    }
+  }
   runtime_platform {
     operating_system_family = "LINUX"
     cpu_architecture        = "X86_64"
@@ -368,6 +501,39 @@ resource "aws_ecs_task_definition" "omd" {
       environment      = local.omd_env
       secrets          = local.omd_secrets
       logConfiguration = local.omd_logs
+    },
+    {
+      name       = "ingestion"
+      image      = var.ingestion_image
+      essential  = false
+      entryPoint = ["/bin/bash"]
+      command    = ["/opt/airflow/ingestion_dependency.sh"]
+      mountPoints = [
+        { sourceVolume = "dag_generated_configs", containerPath = "/opt/airflow/dag_generated_configs" },
+        { sourceVolume = "dags", containerPath = "/opt/airflow/dags" },
+      ]
+      environment = [
+        { name = "AIRFLOW__API__AUTH_BACKENDS", value = "airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session" },
+        { name = "AIRFLOW__CORE__EXECUTOR", value = "LocalExecutor" },
+        { name = "AIRFLOW__OPENMETADATA_AIRFLOW_APIS__DAG_GENERATED_CONFIGS", value = "/opt/airflow/dag_generated_configs" },
+        { name = "DB_SCHEME", value = "postgresql+psycopg2" },
+        { name = "DB_HOST", value = aws_db_instance.airflow.address },
+        { name = "DB_PORT", value = "5432" },
+        { name = "AIRFLOW_DB", value = "airflow_db" },
+        { name = "DB_USER", value = "airflow" },
+        { name = "DB_PROPERTIES", value = "?sslmode=require" },
+      ]
+      secrets = [
+        { name = "DB_PASSWORD", valueFrom = "${aws_db_instance.airflow.master_user_secret[0].secret_arn}:password::" },
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.omd.name
+          awslogs-region        = var.region
+          awslogs-stream-prefix = "airflow"
+        }
+      }
     },
     {
       name             = "omd"
