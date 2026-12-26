@@ -466,8 +466,8 @@ resource "aws_ecs_task_definition" "omd" {
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 4096
-  memory                   = 12288
+  cpu                      = 2048
+  memory                   = 8192
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task.arn
 
@@ -487,7 +487,7 @@ resource "aws_ecs_task_definition" "omd" {
   }
   runtime_platform {
     operating_system_family = "LINUX"
-    cpu_architecture        = "X86_64"
+    cpu_architecture        = "ARM64"
   }
   container_definitions = jsonencode([
     {

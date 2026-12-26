@@ -8,7 +8,7 @@ The upstream OpenMetadata server image, unmodified, on AWS in the lab account (`
 
 | Piece | Choice |
 | --- | --- |
-| Server | ECS Fargate, 4 vCPU / 12 GB (server and ingestion containers), image `openmetadata/server` pinned by tag in `variables.tf` |
+| Server | ECS Fargate on ARM64 (Graviton), 2 vCPU / 8 GB (server and ingestion containers), image `openmetadata/server` pinned by tag in `variables.tf` |
 | Migration | A one-shot `migrate` container in the same task runs `openmetadata-ops.sh migrate`; the server starts only after it exits 0 |
 | Database | RDS PostgreSQL 16, `db.t4g.small`, private, encrypted, 7-day backups, deletion protection, password generated and held by RDS in Secrets Manager |
 | Search | Amazon OpenSearch 2.17, one `t3.medium.search` node, private subnet, encrypted at rest and in transit |
@@ -19,7 +19,7 @@ Ingestion: the upstream ingestion image (Airflow 3 with the OpenMetadata pipelin
 
 ## Cost (estimate, unverified; check the AWS pricing pages)
 
-Roughly 290 USD a month while running (about 90 of it is Airflow: the bigger task, a small database and EFS): Fargate about 160, OpenSearch about 55, RDS about 30, ALB about 20, plus storage and logs. There is no NAT gateway. Set `desired_count = 0` to stop the Fargate cost; RDS and OpenSearch keep billing until destroyed.
+Roughly 190 USD a month while running (an estimate): Fargate about 70 (2 vCPU / 8 GB on ARM64, sized from observed use: CPU averaged 4% and memory peaked at 29% of the earlier 4 vCPU / 12 GB task), OpenSearch about 55, RDS about 30, ALB about 20, plus storage and logs. There is no NAT gateway. Set `desired_count = 0` to stop the Fargate cost; RDS and OpenSearch keep billing until destroyed.
 
 ## Security notes and limits
 
