@@ -1,5 +1,16 @@
 terraform {
-  required_version = ">= 1.6"
+  required_version = ">= 1.10"
+
+  # Remote state (S3 native locking). The bucket is created outside Terraform (it must exist first):
+  # see docs/aws-lab-change-record.md. State holds resource IDs, not secret values.
+  backend "s3" {
+    bucket       = "viharbot-terraform-state-012079073600-usw2"
+    key          = "litellm-gateway/terraform.tfstate"
+    region       = "us-west-2"
+    encrypt      = true
+    use_lockfile = true
+  }
+
   required_providers {
     aws = { source = "hashicorp/aws", version = "~> 5.0" }
   }

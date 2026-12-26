@@ -1,6 +1,6 @@
 # LiteLLM gateway
 
-Status: **deployed 2026-12-24/25** in the AWS lab account (`us-west-2`) and serving `https://litellm.viharchokshi.com`. The infrastructure code and gateway configuration are in [`deploy/aws/litellm/`](../deploy/aws/litellm/README.md); every AWS change is a row in [`aws-lab-change-record.md`](aws-lab-change-record.md) (rows 25 to 31). See [ADR-012](adr/ADR-012-self-managed-litellm-gateway.md) for the decision. Per-agent keys were not created yet; until they are, only the master key works.
+Status: **deployed 2026-12-24/25** in the AWS lab account (`us-west-2`) and serving `https://litellm.viharchokshi.com`. The infrastructure code and gateway configuration are in [`deploy/aws/litellm/`](../deploy/aws/litellm/README.md); every AWS change is a row in [`aws-lab-change-record.md`](aws-lab-change-record.md) (rows 25 to 33). See [ADR-012](adr/ADR-012-self-managed-litellm-gateway.md) for the decision. Per-agent keys were not created yet; until they are, only the master key works.
 
 ## Shape
 

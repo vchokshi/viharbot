@@ -12,7 +12,7 @@ Apply only on the founder's explicit request, and add a change-record row for ev
 
 ## Rebuilding from nothing
 
-1. `terraform init`, then `terraform apply -target=aws_acm_certificate.litellm`.
+1. Make sure the state bucket exists (row 32), then `terraform init`, then `terraform apply -target=aws_acm_certificate.litellm`.
 2. Create the validation CNAME printed by `terraform output acm_validation_records` in the `viharchokshi.com` zone in DigitalOcean DNS, and wait for the certificate to be `ISSUED`.
 3. `terraform apply -var desired_count=0 -var provider_keys_stored=false`.
 4. Store the three secret values (`viharbot/litellm/master-key`, `openai-api-key`, `gemini-api-key`) by clipboard or pipe only, never in a file or this repository. The master key must start with `sk-`.
@@ -20,7 +20,7 @@ Apply only on the founder's explicit request, and add a change-record row for ev
 6. Create the `litellm` CNAME to `terraform output alb_dns_name` in DigitalOcean DNS.
 7. Verify: target health, `/health/liveliness`, `/health/readiness` (`db: connected`), and one tiny completion per alias.
 
-State is local and git-ignored. It holds resource IDs, not secret values. The image is pinned by digest in `variables.tf`; change it deliberately.
+State is remote: S3 bucket `viharbot-terraform-state-012079073600-usw2`, key `litellm-gateway/terraform.tfstate`, native locking (change record rows 32 and 33). The bucket is created outside Terraform, so it must exist before `terraform init` when rebuilding in a new account. State holds resource IDs, not secret values. The image is pinned by digest in `variables.tf`; change it deliberately.
 
 ## Known limits
 
