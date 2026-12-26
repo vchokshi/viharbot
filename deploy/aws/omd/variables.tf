@@ -61,3 +61,11 @@ variable "s3_read_bucket_arns" {
   description = "Bucket ARNs (arn:aws:s3:::name) the ingestion can read"
   default     = []
 }
+
+# Lets the catalog see every bucket in the account: list the buckets, find their regions, list their objects, and
+# read CloudWatch bucket-size metrics. It does NOT allow reading object contents; that stays limited to
+# s3_read_bucket_arns above. Needed because the S3 connector's test connection lists all buckets.
+variable "s3_catalog_all_buckets" {
+  type    = bool
+  default = false
+}

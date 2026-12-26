@@ -298,6 +298,20 @@ data "aws_iam_policy_document" "task" {
     }
   }
   dynamic "statement" {
+    for_each = var.s3_catalog_all_buckets ? [1] : []
+    content {
+      actions   = ["s3:ListAllMyBuckets", "cloudwatch:GetMetricData"]
+      resources = ["*"]
+    }
+  }
+  dynamic "statement" {
+    for_each = var.s3_catalog_all_buckets ? [1] : []
+    content {
+      actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+      resources = ["arn:aws:s3:::*"]
+    }
+  }
+  dynamic "statement" {
     for_each = length(var.s3_read_bucket_arns) > 0 ? [1] : []
     content {
       actions   = ["s3:GetObject"]
