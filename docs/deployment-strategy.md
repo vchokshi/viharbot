@@ -1,5 +1,9 @@
 # Deployment strategy
 
+## Proposed multi-cloud extension (2026-12-27)
+
+Retain Docker dev and DigitalOcean Stage. Evaluate Nova on GCP managed runtime, Cipher on AWS AgentCore and Atlas on Azure (#379/#378); Orbit's prior AWS design and Kepler's first AgentCore priority remain intact. Azure is not yet an approved production platform under AGENTS.md; obtain founder-reviewed approval before implementation. Runtime selection does not select a model provider: all agents use the separately deployed AWS LiteLLM gateway except the scoped Kepler ADR-011 exception. Founder reports Claude Code validated the gateway; verify each runtime's connectivity separately. Require authenticated TLS, workload identity, execution authorization, tenant isolation, telemetry and explicit per-provider deployment approval. Preserve REST contracts; no A2A adoption without separate approval. See architecture.md and #47/#50/#301.
+
 ## Local development
 
 `compose.yaml` runs the web chat and six model-backed agents on a private bridge network (`agent-network`). The web container receives the optional orchestration settings (`CHARLIE_PLANNER_MODEL`, `VIHARBOT_DEV_DIAGNOSTICS_ENABLED`) and, only if you opt in through `WEB_LITELLM_API_KEY`, a LiteLLM key for Charlie's planner. The browser reaches the web container at `http://127.0.0.1:8080`; agent ports are not published to the host. Research and Security use independent bind-mounted memory directories. Fact Check, Source Quality, Privacy Review, and Synthesis use individual named volumes. The optional orchestrator profile remains a CLI-style REST demonstration. Service authentication is on by default here; see below.
