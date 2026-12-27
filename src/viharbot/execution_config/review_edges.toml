@@ -12,6 +12,7 @@
 [[edge]]
 artifact_capability = "research"
 review_capability = "fact_check"
+may_challenge = true
 
 [[edge]]
 artifact_capability = "research"
@@ -20,3 +21,4 @@ review_capability = "source_quality"
 [[edge]]
 artifact_capability = "research"
 review_capability = "security_assessment"
+may_challenge = true
