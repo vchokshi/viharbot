@@ -1,5 +1,9 @@
 # Live orchestration events (`POST /api/chat/stream`)
 
+## Proposed Mission Control extension (2026-12-27)
+
+The existing SSE protocol remains canonical and unchanged. Under #301/#305/#47/#379, evaluate OpenTelemetry trace context and authenticated collectors for cross-cloud agent and AWS LiteLLM telemetry, preserving application-mediated delegation. Mission Control should provide conversation, infrastructure and governance views with real events, per-agent/run correlation, health, latency, available resource metrics, token/cost data and policy outcomes. Missing telemetry must be shown as unknown. Founder-only social session controls remain separate from authorized work delegation. Redact sensitive payloads, enforce tenant isolation and founder access, and never display hidden reasoning. No new SSE event types, broker, direct A2A or deployed telemetry claimed. Validate compatibility and failures under #50.
+
 **Status:** implemented (Phase 6.4, PR #11) and on `main`. **This is the canonical streaming protocol reference.** The normative schema lives in code: [`src/viharbot/live_events.py`](../src/viharbot/live_events.py) (event models, `EVENT_TYPES`, `check_stream`) and [`src/viharbot/live_stream.py`](../src/viharbot/live_stream.py) (emitter, SSE framing, transport). Other documents link here instead of restating the schema. `tests/test_docs_consistency.py` checks that the registry and every JSON example below match the code.
 
 The endpoint reports what the iterative orchestration actually does, as it does it. It is plain server-sent events (SSE) from the existing web container. There is no broker, WebSocket, extra model call or progress estimate. Every event is emitted at a real boundary in the decision loop.
