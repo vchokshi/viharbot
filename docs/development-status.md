@@ -78,6 +78,7 @@ All default to `false`. None is set in the committed `compose.yaml` defaults or 
 | `VIHARBOT_PERSONALITY_INFERENCE_ENABLED` | identity prompts on services | identity routing |
 | `VIHARBOT_PERSONA_PROMPT_ENABLED` | adds the persona section (Epic #157 Phase B) on top of identity prompts; ignored unless the personality flag is also on in the same service | `VIHARBOT_PERSONALITY_INFERENCE_ENABLED` |
 | `VIHARBOT_PEER_REVIEW_ENABLED` | records typed peer-review exchanges for delegations the orchestrator already authorizes (Epic #157 C2); changes nothing that is delegated or returned | iterative mode |
+| `VIHARBOT_CHALLENGES_ENABLED` | records a challenge for each material peer-review finding and closes it only when a re-run is re-reviewed clean (Epic #157 C4, first slice); no model call, nothing delegated or returned changes; ignored unless `VIHARBOT_PEER_REVIEW_ENABLED` is also on | `VIHARBOT_PEER_REVIEW_ENABLED` |
 | `VIHARBOT_DEV_DIAGNOSTICS_ENABLED` | planner rationale and model aliases in the stream | iterative mode |
 
 A developer's `.env` can turn these on and changes test outcomes (see below).

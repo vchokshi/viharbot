@@ -347,6 +347,29 @@ def validate_reply(
         raise ContractError("reply must come from the original recipient to its sender")
 
 
+class ChallengeRecord(_Strict):
+    """A challenge and, once one genuinely exists, the resolution that answers it (checked).
+
+    Per-request orchestration state only. While `resolution` is None the disagreement is open.
+    """
+
+    challenge: Challenge
+    resolution: ChallengeResolution | None = None
+
+    @model_validator(mode="after")
+    def _resolution_answers_challenge(self) -> "ChallengeRecord":
+        if self.resolution is not None:
+            try:
+                validate_reply(self.challenge, self.resolution)
+            except ContractError as exc:
+                raise ValueError(str(exc)) from None
+        return self
+
+    @property
+    def is_open(self) -> bool:
+        return self.resolution is None
+
+
 class ReviewExchange(_Strict):
     """A review request and the report that genuinely answers it (checked on construction).
 

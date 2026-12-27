@@ -1,6 +1,6 @@
 # Community interaction contracts
 
-**Status: Phases C1, C2 and C3 of Epic #157 (issues #209, #210, #211).** The contracts (C1) are data only. C2 adds declared review edges and, behind `VIHARBOT_PEER_REVIEW_ENABLED` (off by default, set nowhere), has the iterative orchestrator **record** a validated review exchange for a delegation it already authorized. Only `orchestration_state.py` and `iterative_execution.py` import this package (tested). See [peer-review edges](#peer-review-edges-c2) below and the [persona and community specification](persona-community-specification.md).
+**Status: Phases C1, C2 and C3 of Epic #157 (issues #209, #210, #211) and a first slice of C4 (#220).** The contracts (C1) are data only. C2 adds declared review edges and, behind `VIHARBOT_PEER_REVIEW_ENABLED` (off by default, set nowhere), has the iterative orchestrator **record** a validated review exchange for a delegation it already authorized. Only `orchestration_state.py` and `iterative_execution.py` import this package (tested). See [peer-review edges](#peer-review-edges-c2) below and the [persona and community specification](persona-community-specification.md).
 
 ## What they are for
 
@@ -47,6 +47,18 @@ A **review edge** says: a delegated run of a *review capability* on a fresh resu
 Because a review *is* a delegation, cancellation, the request deadline, budgets and repeat limits behave exactly as for any other step. Tests show the flag changes nothing about which services are called, their payloads, the returned result or the decision history.
 
 **Disclosure (Constitution 5.6).** The completion log carries `peer_reviews` and `peer_review_material_findings` (high or critical). The user-facing `/api/chat` response and SSE events are unchanged, so material findings reach the user only through what already reaches them (the fact check and security results already feed synthesis). Disclosing them in the response or stream needs a contract change and belongs to E1.
+
+## Challenges (C4, first slice)
+
+Behind `VIHARBOT_CHALLENGES_ENABLED` (off by default, set nowhere, ignored unless peer review is also on), the orchestrator records a `Challenge` from the reviewer to the author for each **material** finding (high or critical) of a review whose edge in `review_edges.toml` is marked `may_challenge` (fact check and security assessment). The design choices, so a later phase can change them deliberately:
+
+* **Who may challenge whom:** only a reviewer on a declared edge, on the author's artifact it reviewed. Edges are validated against bindings like review edges.
+* **How a challenge is produced:** derived, never generated. No model call. Every part comes from the finding or from fixed application text, and the finding must cite the artifact that was reviewed, so a challenge without evidence cannot exist. The reviewer's own suggested resolution is used when it gave one.
+* **How it is resolved:** only by something that happened. The author's work is run again as a newer version and the same reviewer's later review of that version raises no material finding; then the application records an `accepted` resolution citing that version. The application never records `rejected` or `partly_accepted`, because that needs judgment; such a challenge stays open.
+* **Budgets:** deriving a challenge costs nothing. The work that resolves one is an ordinary delegation under the unchanged execution, decision, time, repeat and cancellation limits. Charlie's completion rules are unchanged: an open challenge does not block `finish`.
+* **Disclosure (Constitution 5.6):** an open material challenge is held in per-request state and counted in the completion log (`challenges`, `challenges_open`). Telling the user needs the E1 response-contract change and is **not done**. Until then the disagreement is recorded, not disclosed.
+
+Not done: showing open challenges to Charlie, an agent answering a challenge, challenges from Sage or source quality (they return no material findings), and any new event.
 
 ## Relationship records (C3)
 

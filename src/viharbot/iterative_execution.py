@@ -32,6 +32,18 @@ from .execution_bindings import (
 )
 from .identity import Capability
 from .identity_registry import AgentRegistry, default_registry
+from .community.challenge_policy import (
+    challenges_enabled,
+    open_challenges,
+    record_challenges,
+    resolve_challenges,
+)
+from .community.challenge_policy import (
+    challenges_enabled,
+    open_challenges,
+    record_challenges,
+    resolve_challenges,
+)
 from .community.review_policy import (
     load_review_edges,
     material_finding_count,
@@ -221,6 +233,9 @@ def run_iterative_pipeline(
             log(logging.ERROR, "peer review disabled: edge configuration invalid",
                 error=type(exc).__name__)
 
+    # Epic #157 C4: challenges are derived from recorded reviews, so they need peer review too.
+    challenges_on = review_edges is not None and challenges_enabled()
+
     def complete(kind: str, reason: str, status: str) -> IterativePipelineResult:
         state.status = status  # type: ignore[assignment]
         state.completion_kind = kind  # type: ignore[assignment]
@@ -231,6 +246,9 @@ def run_iterative_pipeline(
             {"peer_reviews": len(state.reviews),
              "peer_review_material_findings": material_finding_count(state.reviews)}
             if state.reviews else {})
+        if state.challenges:
+            review_fields.update(
+                challenges=len(state.challenges), challenges_open=len(open_challenges(state)))
         log(logging.INFO, "orchestration completed", action_status="completed",
             completion_status=kind, completion_reason=reason, stale_excluded=excluded,
             **review_fields)
@@ -501,6 +519,18 @@ def run_iterative_pipeline(
                 log(logging.WARNING, "peer review not recorded", error=type(exc).__name__)
             else:
                 state.reviews.append(exchange)
+                if challenges_on:
+                    try:  # derived from the review just recorded; never affects the run
+                        opened = record_challenges(
+                            state, exchange, authorized.capability, review_edges)
+                        closed = resolve_challenges(state)
+                    except Exception as exc:
+                        log(logging.WARNING, "challenges not derived", error=type(exc).__name__)
+                    else:
+                        if opened or closed:
+                            log(logging.INFO, "challenges updated", challenges_opened=opened,
+                                challenges_resolved=closed,
+                                challenges_open=len(open_challenges(state)))
                 log(logging.INFO, "peer review recorded", action_status="executed",
                     review_author=exchange.request.author,
                     review_reviewer=exchange.request.recipient,

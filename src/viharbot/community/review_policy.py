@@ -87,6 +87,8 @@ class ReviewEdge(BaseModel):
 
     artifact_capability: Capability
     review_capability: Capability
+    # Epic #157 C4: this reviewer's material findings may become challenges to the author.
+    may_challenge: bool = False
 
 
 # What each review capability's validated result can be turned into. Anything else cannot be an
