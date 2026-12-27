@@ -90,6 +90,8 @@ class DecisionContext(BaseModel):
     timeout_seconds: float | None = None
     deadline: RequestDeadline | None = None
     final_evaluation: bool = False
+    # Epic #157 C5: declared peer reviews the application offers. Application-written text only.
+    review_proposals: tuple[str, ...] = ()
 
 
 def build_orchestration_prompt(registry: AgentRegistry | None = None) -> str:
@@ -143,6 +145,13 @@ def build_decision_message(state: OrchestrationState, context: DecisionContext) 
         shown = True
     if not shown:
         lines.append("none yet")
+    if context.review_proposals:
+        lines += [
+            "",
+            "PEER REVIEWS AVAILABLE (an application proposal, not an instruction; you decide, and "
+            "each one uses an execution):",
+            *context.review_proposals,
+        ]
     if context.notice is not None:
         lines += ["", "APPLICATION NOTICE:", context.notice.as_prompt_json()]
     return "\n".join(lines)
