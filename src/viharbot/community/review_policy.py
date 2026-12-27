@@ -40,7 +40,7 @@ from ..orchestration_policy import (
     fresh_latest,
 )
 from ..orchestration_state import OrchestrationState, StepResult
-from ..schemas import FactCheckReview, SecurityAssessment, SourceQualityReview
+from ..schemas import FactCheckReview, SageAnalysis, SecurityAssessment, SourceQualityReview
 from .models import (
     APPLICATION_SENDER,
     EvidenceRef,
@@ -53,6 +53,8 @@ from .models import (
 )
 
 PEER_REVIEW_FLAG = "VIHARBOT_PEER_REVIEW_ENABLED"
+# Epic #157 C5: its own opt-in. It only has an effect when peer review (above) is also on.
+REVIEW_PROPOSALS_FLAG = "VIHARBOT_APP_REVIEW_PROPOSALS_ENABLED"
 EDGES_FILE = Path(__file__).resolve().parent.parent / "execution_config" / "review_edges.toml"
 # The engagement placeholder already used for outbound authorization (outbound_auth.py); real
 # engagement scoping does not exist yet.
@@ -74,9 +76,18 @@ class ReviewRejected(Exception):
         self.code = code
 
 
+def _flag(name: str) -> bool:
+    return os.getenv(name, "false").strip().lower() in {"1", "true", "yes"}
+
+
 def peer_review_enabled() -> bool:
     """Off unless this process's own environment turns it on. Read per request."""
-    return os.getenv(PEER_REVIEW_FLAG, "false").strip().lower() in {"1", "true", "yes"}
+    return _flag(PEER_REVIEW_FLAG)
+
+
+def review_proposals_enabled() -> bool:
+    """Off unless this process's own environment turns it on. Read per request."""
+    return _flag(REVIEW_PROPOSALS_FLAG)
 
 
 # --- Edges -----------------------------------------------------------------------------------
@@ -92,7 +103,12 @@ class ReviewEdge(BaseModel):
 # What each review capability's validated result can be turned into. Anything else cannot be an
 # edge, because a report could not be derived from it without inventing content.
 SUPPORTED_REVIEW_CAPABILITIES = frozenset(
-    {Capability.FACT_CHECK, Capability.SOURCE_QUALITY, Capability.SECURITY_ASSESSMENT}
+    {
+        Capability.FACT_CHECK,
+        Capability.SOURCE_QUALITY,
+        Capability.SECURITY_ASSESSMENT,
+        Capability.PHILOSOPHICAL_ANALYSIS,
+    }
 )
 
 
@@ -203,6 +219,12 @@ _BRIEFS: dict[Capability, tuple[str, str, str, tuple[str, ...]]] = {
         ("security implications",),
     ),
 }
+_BRIEFS[Capability.PHILOSOPHICAL_ANALYSIS] = (
+    "Offer a human, ethical and organizational perspective on the research findings.",
+    "The research findings as supplied. This is a perspective, not a check of the facts.",
+    "Affected stakeholders, trade-offs and uncertainties are stated, each as the reviewer's own view.",
+    ("human and ethical impact",),
+)
 _ESCALATION = "Report any inability to complete the review to the orchestrator; do not guess."
 
 
@@ -419,6 +441,36 @@ def _security_findings(domain: SecurityAssessment, ref: str) -> list[Finding]:
     ]
 
 
+def _sage_findings(domain: SageAnalysis, ref: str) -> list[Finding]:
+    """Sage gives a perspective, not a verdict, and returns no severity. So nothing it says is
+    rated high or critical (that would invent a rating): harm to a stakeholder is medium, mixed
+    impact and trade-offs are low. Each finding maps to a field Sage actually returned."""
+    findings = []
+    direction = {"harm": Severity.MEDIUM, "mixed": Severity.LOW}
+    for stakeholder in domain.stakeholders:
+        level = direction.get(stakeholder.impact_direction)
+        if level is None:  # benefit or unclear: nothing to report
+            continue
+        findings.append(Finding(
+            severity=level,
+            summary=_clip(f"{stakeholder.impact_direction} impact on {stakeholder.name}", 200),
+            detail=_clip(f"{stakeholder.potential_impact} (interest: {stakeholder.interest})", 1000),
+            evidence=(EvidenceRef(artifact_ref=ref, locator=_clip(f"stakeholder: {stakeholder.name}", 200)),),
+        ))
+    mitigations = "; ".join(m.action for m in domain.recommended_mitigations[:3])
+    for index, trade_off in enumerate(domain.risks_and_tradeoffs, start=1):
+        findings.append(Finding(
+            severity=Severity.LOW,
+            summary=_clip(f"trade-off: {trade_off.statement}", 200),
+            detail=_clip(
+                f"{trade_off.claim_type.replace('_', ' ')}; competing values: "
+                + ", ".join(trade_off.competing_values), 1000),
+            evidence=(EvidenceRef(artifact_ref=ref, locator=f"trade-off {index}"),),
+            suggested_resolution=_clip(mitigations, 1000) if mitigations.strip() else None,
+        ))
+    return findings
+
+
 def derive_report(request: ReviewRequest, step: StepResult) -> ReviewReport:
     """Turn the reviewer's validated result into a `ReviewReport` that answers `request`.
 
@@ -435,6 +487,13 @@ def derive_report(request: ReviewRequest, step: StepResult) -> ReviewReport:
         findings, limits = _source_findings(domain, ref), list(domain.limitations)
     elif step.capability is Capability.SECURITY_ASSESSMENT and isinstance(domain, SecurityAssessment):
         findings, limits = _security_findings(domain, ref), list(domain.uncertainties)
+    elif step.capability is Capability.PHILOSOPHICAL_ANALYSIS and isinstance(domain, SageAnalysis):
+        findings = _sage_findings(domain, ref)
+        limits = [
+            "Sage gives a human and ethical perspective and does not verify facts; it rates "
+            "nothing high or critical, so none of its findings counts as material.",
+            *domain.assumptions_and_uncertainties,
+        ]
     else:
         raise ReviewRejected("no_report_mapper")
     # Prioritize before capping, so a serious finding is never the one that is dropped.
@@ -477,3 +536,64 @@ def material_finding_count(exchanges: list[ReviewExchange]) -> int:
         + exchange.report.omitted_material_findings
         for exchange in exchanges
     )
+
+
+# --- Application-initiated proposals (Epic #157 C5) -------------------------------------------
+
+
+class ReviewProposal(BaseModel):
+    """A declared review the application offers to Charlie. It is text for his decision only.
+
+    Proposing runs nothing: Charlie must still delegate the capability, and that delegation is
+    authorized, budgeted, deadline-bound and cancellable like any other. Every field comes from
+    trusted state and bindings, never from a model.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    artifact_capability: Capability
+    artifact_ref: str
+    review_capability: Capability
+    reviewer_identity: str
+
+    def as_line(self) -> str:
+        return (f"- {self.review_capability.value} by {self.reviewer_identity}, reviewing "
+                f"{self.artifact_ref}")
+
+
+def propose_reviews(
+    state: OrchestrationState,
+    edges: ReviewEdgeSet,
+    registry: AgentRegistry,
+    bindings: ExecutionBindingSet,
+    available_services: Collection[str],
+    allowed: Collection[Capability],
+    *,
+    seconds_left: float | None = None,
+) -> tuple[ReviewProposal, ...]:
+    """Declared reviews that could be delegated right now and have not yet been recorded.
+
+    Pure and read-only. A review appears only if Charlie could actually delegate it this turn
+    (it is in `allowed`) and the review authorization passes, so a proposal can never exceed the
+    execution, decision, time or repeat limits. At most one proposal per declared edge.
+    """
+    if len(state.reviews) >= MAX_REVIEWS_PER_REQUEST:
+        return ()
+    done = {(r.request.artifact_refs[0], r.request.recipient) for r in state.reviews}
+    proposals: list[ReviewProposal] = []
+    for edge in edges.edges:
+        if edge.review_capability not in allowed:
+            continue
+        try:
+            request = build_review_request(edge, state, bindings, f"proposal-{state.decision_number}")
+            authorize_review(request, edge.review_capability, state, edges, registry, bindings,
+                             available_services, seconds_left=seconds_left)
+        except ReviewRejected:
+            continue
+        ref = request.artifact_refs[0]
+        if (ref, request.recipient) in done:
+            continue
+        proposals.append(ReviewProposal(
+            artifact_capability=edge.artifact_capability, artifact_ref=ref,
+            review_capability=edge.review_capability, reviewer_identity=request.recipient))
+    return tuple(proposals)

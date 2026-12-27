@@ -1,6 +1,6 @@
 # Community interaction contracts
 
-**Status: Phases C1, C2 and C3 of Epic #157 (issues #209, #210, #211).** The contracts (C1) are data only. C2 adds declared review edges and, behind `VIHARBOT_PEER_REVIEW_ENABLED` (off by default, set nowhere), has the iterative orchestrator **record** a validated review exchange for a delegation it already authorized. Only `orchestration_state.py` and `iterative_execution.py` import this package (tested). See [peer-review edges](#peer-review-edges-c2) below and the [persona and community specification](persona-community-specification.md).
+**Status: Phases C1, C2, C3 and part of C5 of Epic #157 (issues #209, #210, #211, #221).** The contracts (C1) are data only. C2 adds declared review edges and, behind `VIHARBOT_PEER_REVIEW_ENABLED` (off by default, set nowhere), has the iterative orchestrator **record** a validated review exchange for a delegation it already authorized. Only `orchestration_state.py` and `iterative_execution.py` import this package (tested). See [peer-review edges](#peer-review-edges-c2) below and the [persona and community specification](persona-community-specification.md).
 
 ## What they are for
 
@@ -47,6 +47,14 @@ A **review edge** says: a delegated run of a *review capability* on a fresh resu
 Because a review *is* a delegation, cancellation, the request deadline, budgets and repeat limits behave exactly as for any other step. Tests show the flag changes nothing about which services are called, their payloads, the returned result or the decision history.
 
 **Disclosure (Constitution 5.6).** The completion log carries `peer_reviews` and `peer_review_material_findings` (high or critical). The user-facing `/api/chat` response and SSE events are unchanged, so material findings reach the user only through what already reaches them (the fact check and security results already feed synthesis). Disclosing them in the response or stream needs a contract change and belongs to E1.
+
+## Application-proposed reviews and Sage's edge (C5, partly)
+
+Sage is now a declared reviewer of Nova's research (`philosophical_analysis` in `review_edges.toml`). Its report is derived deterministically from Sage's validated result, like the others, with one difference: Sage returns no severity, so the mapping never rates anything high or critical (harm to a stakeholder is medium; mixed impact and trade-offs are low), and a Sage finding is never counted as material. Sage gives a perspective, not a verification, and the report's limitations say so.
+
+Behind its own flag, `VIHARBOT_APP_REVIEW_PROPOSALS_ENABLED` (off by default, set nowhere, and ignored unless peer review is also on), the orchestrator adds a "PEER REVIEWS AVAILABLE" section to Charlie's decision message listing declared reviews he could delegate now and that have not yet been recorded. It is application-written text. It runs nothing: Charlie must still delegate each review, which passes the unchanged authorization (binding, dependencies, freshness, repeat limit, execution, decision and time budgets, cancellation), so a proposal cannot exceed them. A review only appears if Charlie could delegate it this turn. SSE events and Charlie's completion rules are unchanged.
+
+Not done in C5 yet: running reviews without Charlie asking for them, an edge for Atlas or Orbit (no connected service), and any new event for proposals (needs the E1 contract change).
 
 ## Relationship records (C3)
 

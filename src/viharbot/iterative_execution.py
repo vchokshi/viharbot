@@ -37,7 +37,9 @@ from .community.review_policy import (
     material_finding_count,
     peer_review_enabled,
     plan_review,
+    propose_reviews,
     record_review,
+    review_proposals_enabled,
 )
 from .live_hooks import NO_REPORTER, CancelToken, LiveReporter, OrchestrationCancelled
 from .orchestration_planner import DecisionContext
@@ -221,6 +223,10 @@ def run_iterative_pipeline(
             log(logging.ERROR, "peer review disabled: edge configuration invalid",
                 error=type(exc).__name__)
 
+    # Epic #157 C5: its own opt-in, and only meaningful when peer review is on. The application
+    # tells Charlie which declared reviews he could delegate; it delegates nothing itself.
+    proposals_on = review_edges is not None and review_proposals_enabled()
+
     def complete(kind: str, reason: str, status: str) -> IterativePipelineResult:
         state.status = status  # type: ignore[assignment]
         state.completion_kind = kind  # type: ignore[assignment]
@@ -281,7 +287,19 @@ def run_iterative_pipeline(
         state.decision_number += 1
         allowed = () if final_evaluation else allowed_capabilities(
             state, registry, bindings, set(urls), seconds_left=deadline.remaining())
+        proposals = ()
+        if review_edges is not None and proposals_on and not final_evaluation:
+            try:  # advisory text for Charlie; a failure here must never affect the loop
+                proposals = propose_reviews(
+                    state, review_edges, registry, bindings, set(urls), allowed,
+                    seconds_left=deadline.remaining())
+            except Exception as exc:
+                log(logging.WARNING, "peer review proposals not built", error=type(exc).__name__)
+            else:
+                if proposals:
+                    log(logging.INFO, "peer reviews proposed", review_proposals=len(proposals))
         context = DecisionContext(
+            review_proposals=tuple(proposal.as_line() for proposal in proposals),
             notice=notice,
             allowed_capabilities=allowed,
             finish_allowed=finish_blocker(state, allowed, final_evaluation=final_evaluation) is None,

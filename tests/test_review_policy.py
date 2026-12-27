@@ -97,11 +97,11 @@ def norm(d):
 def test_shipped_edges_are_independent_reviews_of_novas_research(edges):
     assert [(e.artifact_capability, e.review_capability) for e in edges.edges] == [
         (C.RESEARCH, C.FACT_CHECK), (C.RESEARCH, C.SOURCE_QUALITY),
-        (C.RESEARCH, C.SECURITY_ASSESSMENT)]
+        (C.RESEARCH, C.SECURITY_ASSESSMENT), (C.RESEARCH, C.PHILOSOPHICAL_ANALYSIS)]
     for edge in edges.edges:
         author = BINDINGS.lookup(edge.artifact_capability).identity_id
         reviewer = BINDINGS.lookup(edge.review_capability).identity_id
-        assert author == "nova" and reviewer in {"scout", "cipher"} and reviewer != author
+        assert author == "nova" and reviewer in {"scout", "cipher", "sage"} and reviewer != author
 
 
 def edge_file(tmp_path: Path, body: str) -> Path:

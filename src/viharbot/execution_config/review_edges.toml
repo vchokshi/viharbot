@@ -20,3 +20,9 @@ review_capability = "source_quality"
 [[edge]]
 artifact_capability = "research"
 review_capability = "security_assessment"
+
+# Sage reviews the research for human, ethical and organizational impact. Sage returns no severity,
+# so its findings are never rated material (see _sage_findings in review_policy.py).
+[[edge]]
+artifact_capability = "research"
+review_capability = "philosophical_analysis"
