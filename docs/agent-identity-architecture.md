@@ -1,5 +1,9 @@
 # Agent identity architecture
 
+## Proposed Atlas charter reconciliation (2026-12-27)
+
+The historical table below records Atlas's original Exploration & Logistics identity, not a new operational binding. Founder direction in #378 is to retain the existing Atlas identity and reconcile its architecture responsibilities with a Microsoft-facing enterprise architecture and business operations discovery specialization. Review the original logistics charter and decide which responsibilities to retain or reassign before editing the runtime identity or skills registry. Proposed Azure hosting and read-only, explicitly customer-authorized Microsoft Graph access do not grant permissions or establish a deployed service. No identity, binding or governance registry changes in this documentation update.
+
 > **Historical (Phase 2), still accurate for the identity model.** Its statement that identities are not connected to execution was true when written. Since Phase 3 the application binds four identities to running services; see [architecture](architecture.md) and [identity execution integration](identity-execution-integration.md). Atlas, Sage, Pixel and Orbit remain unconnected (planned).
 
 Phase 2 added declarative configuration for eight agent identities (the team is designed for a flexible 8 to 12; the registry, not this page, is the source of truth for the current count). It does not connect them to execution. The six operational agents (Research, Fact Check, Source Quality, Security, Privacy Review, Synthesis), their prompts, model aliases, endpoints and the web pipeline are unchanged. Nothing in the request path imports the identity modules.

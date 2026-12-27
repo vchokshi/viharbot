@@ -1,5 +1,9 @@
 # ViharBot
 
+## Proposed multi-cloud direction (2026-12-27)
+
+See [architecture](docs/architecture.md) and issues #378/#379: evaluate Nova on GCP, Cipher on AWS AgentCore and Atlas on Azure, with Charlie and Mission Control initially on DigitalOcean. Azure requires platform approval before implementation. Preserve existing Orbit and Kepler plans, REST/application authorization, and the scoped Kepler inference exception. Founder reports Claude Code validated the separately deployed AWS LiteLLM gateway. Mission Control cross-cloud tracing is proposed (#301/#305/#47), not deployed. Current implementation descriptions below remain unchanged.
+
 [![CI](https://github.com/vchokshi/viharbot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vchokshi/viharbot/actions/workflows/ci.yml?query=branch%3Amain)
 [![Tests](https://img.shields.io/github/check-runs/vchokshi/viharbot/main?nameFilter=Python%20tests%20%283.12%29&label=tests)](https://github.com/vchokshi/viharbot/actions/workflows/ci.yml?query=branch%3Amain)
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fvchokshi%2Fviharbot%2Fbadges%2Fcoverage.json)](https://github.com/vchokshi/viharbot/actions/workflows/ci.yml?query=branch%3Amain)
